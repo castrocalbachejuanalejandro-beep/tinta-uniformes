@@ -1,4 +1,4 @@
-import {extendCloth} from './extend'
+import {extendCloth,unwrapSleeves} from './extend'
 import {partition,familyTitle,attachEdges} from './pattern-analysis'
 import {blank,clamp,layer,positioned,type Kit,type Layer} from './model'
 import {slicePanel,delta,toHex,colorAt,type Panel} from './sheet-layout'
@@ -120,6 +120,7 @@ function mapPiece(p:Panel,slot:number,target:Pixels,edges:number[][],labels:Uint
  }
  if(extend)extendCloth(map,size,leg,long,labels,info.map((v,i)=>i===0||!v.transcript&&(v.group.startsWith('pigment')||v.group==='texture'||v.label==='Detalles')))
  if(extend&&!leg){
+ if(!long)unwrapSleeves(map,size,p.inside,w,h,axis,body.map(f=>f(.67)),i=>{const t=info[labels[i]];return !!t.transcript||!!labels[i]&&!t.group&&t.label!=='Detalles'})
  // Remove the photographed collar after rectification, without sampling through
  // the opening or moving a back crest upward. Preserve protected annotations.
  const neck=slot===0?.158:.054
@@ -209,6 +210,20 @@ export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[
  for(const u of [i-1,i+1,i-w,i+w])if(inside[u]&&labels[u]!==q+2){
  const color=colorAt(a,u),bright=data[n]>127
  if(peak(color)<32&&(bright?color[0]>base[0]+46:color[0]<base[0]-46))labels[u]=q+2
+ }
+ }
+ if(extend&&words.length){
+ // In a flattened mockup the outline of a number can be darker than the
+ // fabric. Include the narrow outline in the same removable text layer.
+ const before=labels.slice()
+ for(let i=2*w+2;i<labels.length-2*w-2;i++){
+ if(!inside[i]||before[i]>=2&&before[i]<words.length+2)continue
+ const color=colorAt(a,i)
+ if(peak(color)>24||Math.abs(color[0]-base[0])<8)continue
+ for(const step of [-1,1,-w,w,-w-1,-w+1,w-1,w+1]){
+ const id=before[i+step]||before[i+step*2]
+ if(id>=2&&id<words.length+2){labels[i]=id;break}
+ }
  }
  }
  for(const z of selections.filter(z=>z.slot===slot)){

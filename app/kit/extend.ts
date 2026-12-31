@@ -82,3 +82,56 @@ export function missingView(k:Kit,present:boolean[]){
  }
  return k
 }
+
+
+// Follow the cuff from its inner corner to the outer edge. The height of a
+// printed stripe should be relative to this curve, not to the photo frame.
+export function unwrapSleeves(map:Int32Array,n:number,inside:Uint8Array,w:number,h:number,axis:number,radii:number[],protectedAt?:(idx:number)=>boolean){
+ const profiles=radii.map((r,side)=>{
+ const sign=side?1:-1
+ const edge=Math.round(axis+sign*r),width=side?w-1-edge:edge
+ if(width<12||width<h*.075)return
+ const bottom:number[]=[],top:number[]=[]
+ for(let j=0;j<=width;j++){
+ const x=edge+sign*j
+ let b=Math.floor(h*.61),a=0
+ while(b>=0&&!inside[b*w+x])b--
+ while(a<b&&!inside[a*w+x])a++
+ bottom.push(b);top.push(a)
+ }
+ const at=(v:number)=>Math.round(width*v)
+ const values=bottom.slice(at(.14),at(.9)).sort((a,b)=>a-b)
+ const hem=values[Math.floor(values.length/2)]
+ if(hem<.28*h||hem>.56*h||values[0]<hem-h*.2)return
+ let corner=at(.13)
+ for(let j=corner;j<at(.5);j++)if(bottom[j]>bottom[corner])corner=j
+ const angled=bottom[corner]-bottom[at(.9)]>h*.065
+ const inner=angled?corner:at(.13),outer=at(.97)
+ if(top[at(.32)]>h*.33)return
+ return {sign,edge,width,inner,outer,bottom,top,angled,hem}
+ })
+ for(const side of [0,1]){
+ const own=profiles[side],other=profiles[1-side]
+ // A sleeve occluded by another profile may be clipped at the frame.
+ const a=other&&own&&(own.width<other.width*.79||own.hem-other.hem>.062*h)?other:own
+ if(!a)continue
+ const {sign,edge,width,inner,outer,bottom,top,angled}=a
+ const cols=Math.round(n*.214),rows=Math.ceil(n/2.2)
+ for(let x=0;x<cols;x++){
+ const t=1-x/(cols-1)
+ const end=inner+t*(outer-inner),j=Math.round(end)
+ const base=(bottom[j-1]+2*bottom[j]+bottom[j+1])/4-Math.max(1,.004*h)
+ const shoulder=width*(.045+t*(angled?.21:.36))
+ const cap=top[Math.round(shoulder)]+h*(.018+(1-t)*(angled?.22:.11))
+ if(base-cap<.08*h)continue
+ for(let y=0;y<rows;y++){
+ const v=y/(rows-1),u=Math.round(shoulder+(end-shoulder)*v)
+ const Y=Math.round(cap+(base-cap)*v)
+ const idx=Y*w+edge+sign*u
+ const pos=y*n+(side?n-1-x:x)
+ if(a!==own&&protectedAt&&(protectedAt(idx)||map[pos]&&protectedAt(map[pos]-1)))continue
+ if(inside[idx])map[pos]=idx+1
+ }
+ }
+ }
+}
