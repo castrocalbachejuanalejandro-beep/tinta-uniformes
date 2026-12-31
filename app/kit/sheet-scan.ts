@@ -1,0 +1,256 @@
+import {partition,familyTitle,attachEdges} from './pattern-analysis'
+import {blank,clamp,layer,positioned,type Kit,type Layer} from './model'
+import {slicePanel,delta,toHex,colorAt,type Panel} from './sheet-layout'
+import {lettering} from './lettering'
+import type {Pixels,Box} from './recognition'
+
+type Ink={label:string,ink:string,transcript?:string,group:string}
+type Piece=Ink&Pixels&{x:number,y:number,w:number,h:number,slot:number}
+export type Selection={box:Box,label:string,slot:number,all?:boolean,text?:string,auto?:boolean}
+const peak=(a:number[])=>Math.max(...a)-Math.min(...a)
+// Antialiasing creates several shades between each printed ink and the fabric.
+// Project them onto the same color ramp before looking for additional families.
+function alongRamp(base:number[],ink:number[],sample:number[]){
+ const vector=ink.map((c,i)=>c-base[i]),distance=vector.reduce((s,n)=>s+n*n,0)
+ const t=vector.reduce((s,v,i)=>s+v*(sample[i]-base[i]),0)/Math.max(1,distance)
+ const residual=Math.max(...vector.map((v,i)=>Math.abs((sample[i]-base[i])-t*v)))
+ return t>.12&&t<1.2&&residual<13
+}
+function swatches(a:Panel){
+ const bins=new Map<number,number[]>()
+ for(let i=0;i<a.inside.length;i++)if(a.inside[i]){
+ const j=4*i,r=a.data[j],g=a.data[j+1],b=a.data[j+2]
+ const id=(r>>4)*256+(g>>4)*16+(b>>4)
+ const v=bins.get(id)||[0,0,0,0]
+ v[0]++;v[1]+=r;v[2]+=g;v[3]+=b;bins.set(id,v)
+ }
+ return Array.from(bins.values()).sort((a,b)=>b[0]-a[0]).map(v=>({n:v[0],rgb:v.slice(1).map(x=>Math.round(x/v[0]))}))
+}
+function cutRows(width:number,height:number,at:(i:number)=>boolean){
+ const edges:number[][]=[]
+ for(let y=0;y<height;y++){
+ const runs:number[][]=[]
+ let start=-1
+ for(let x=0;x<=width;x++){
+ if(x<width&&at(y*width+x)){if(start===-1)start=x}
+ else if(start!==-1){if(x-start>=width*.007)runs.push([start,x-1]);start=-1}
+ }
+ const center=runs.find(([l,r])=>l<width*.52&&r>width*.48)
+ const left=runs[0],right=runs.at(-1)
+ edges.push(left&&right?[left[0],right[1],center?.[0]??left[0],center?.[1]??right[1],left[1],right[0]]:(edges.at(-1)||[0,width-1,0,width-1,0,width-1]))
+ }
+ return edges
+}
+function form(p:Pixels){
+ return cutRows(p.width,p.height,i=>p.data[4*i+3]>110)
+}
+function mapPiece(p:Panel,slot:number,target:Pixels,edges:number[][],labels:Uint8Array,info:Ink[],original?:number[]){
+ const {width:w,height:h}=p,leg=slot>=2
+ const source=cutRows(w,h,i=>p.inside[i]===1)
+ const sourceCenter=leg?w/2:(source[Math.floor(h*.67)][2]+source[Math.floor(h*.67)][3])/2
+ const axis=Math.round(sourceCenter)
+ const size=clamp(Math.min(Math.max(w,h),original?Math.max(...original):Infinity),48,2400)
+ const map=new Int32Array(size*size),bounds=info.map(()=>[size,size,-1,-1,0])
+ // Keep the chest at constant scale so straight letters do not bend along the waist.
+ // Map the side panels independently of the chest. Ignore the hem arc when estimating width.
+ function profile(rows:number[][],center:number,side:number,leg:boolean){
+ const H=rows.length,sign=side?1:-1
+ const edge=(y:number)=>(rows[clamp(Math.round(y*H),0,H-1)][side]-center)*sign
+ const radius=Array.from({length:H},(_,i)=>{
+ const t=i/H
+ if(leg)return edge(clamp(t,.04,.83))
+ const start=edge(.56)
+ if(t<.35)return Math.max(start,center*.54)
+ if(t<.56){
+ const outer=Math.max(start,center*.54)
+ return outer+(start-outer)*((t-.35)/.21)
+ }
+ return edge(clamp(t,.56,.91))
+ })
+ const smooth=radius.map((v,j)=>{
+ let sum=0,n=0
+ for(let i=Math.max(0,j-5);i<=Math.min(j+5,H-1);i++){sum+=radius[i];n++}
+ return Math.max(1,sum/n)
+ })
+ return (v:number)=>smooth[clamp(Math.round(v*H),0,H-1)]
+ }
+ const body=[profile(source,axis,0,leg),profile(source,axis,1,leg)]
+ const shape=[profile(edges,target.width/2,0,leg),profile(edges,target.width/2,1,leg)]
+ const outer=(rows:number[][],c:number,side:number)=>Math.max(...rows.slice(0,Math.round(rows.length*.5)).map(v=>Math.abs(v[side]-c)))
+ const reach=[outer(source,axis,0),outer(source,axis,1)]
+ const mid=target.width/2
+ for(let y=0;y<size;y++){
+ const v=y/(size-1)
+ for(let side=0;side<=1;side++){
+ const sign=side?1:-1,R=body[side](v),T=shape[side](v)
+ const chest=Math.min(body[0](.43),body[1](.43)),flat=.244*target.width
+ const x1=side?Math.floor(size/2):0,x2=side?size:Math.floor(size/2)
+ for(let x=x1;x<x2;x++){
+ const tx=(x*target.width/size-mid)*sign
+ const arm=!leg&&tx>T&&v<.495
+ let u=0,sy=v
+ if(leg)u=tx/T*R
+ else if(arm){
+ const dist=clamp((tx-T)/(mid-T),0,1)
+ const max=Math.max(...reach),short=reach[side]<max*.895
+ u=R+(max-R)*dist
+ sy=v*(1+.13*clamp((v-.18)/.24,0,1)*(1-dist))
+ if(short&&dist>.12)u=-u
+ }else{
+ const z=Math.min(T*.67,flat*.64)
+ const fixed=z*chest/flat
+ u=tx<z?tx*chest/flat:fixed+(R-fixed)*clamp((tx-z)/Math.max(T-z,1),0,1)
+ if(tx>T&&v>.49)u=R+tx-T
+ }
+ const Y=clamp(Math.round(sy*(h-1)),0,h-1)
+ u=axis+u*sign
+ const i=Y*w+clamp(Math.round(u),0,w-1),id=labels[i]
+ if(!id)continue
+ const r=bounds[id]
+ map[y*size+x]=i+1
+ r[0]=Math.min(r[0],x);r[1]=Math.min(r[1],y);r[2]=Math.max(r[2],x);r[3]=Math.max(r[3],y);r[4]++
+ }
+ }
+ }
+ const pieces=bounds.map(([l,t,r,b,n],id)=>{
+ if(n<Math.max(8,size*size*.00008)&&!info[id].transcript)return null
+ const width=r-l+1,height=b-t+1
+ return {...info[id],slot,width,height,x:(l+width/2)*1000/size,y:(t+height/2)*1000/size,w:width*1000/size,h:height*1000/size,data:new Uint8ClampedArray(width*height*4)}
+ })
+ for(let j=0;j<map.length;j++)if(map[j]){
+ const i=map[j]-1,id=labels[i],piece=pieces[id]
+ if(!piece)continue
+ const [l,t]=bounds[id],k=4*((Math.floor(j/size)-t)*piece.width+j%size-l)
+ piece.data.set(p.data.subarray(4*i,4*i+4),k)
+ }
+ return pieces.filter((v):v is NonNullable<typeof v>=>!!v)
+}
+export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[],long=false,sensitivity=30,selections:Selection[]=[],present?:boolean[],original?:number[][],patterns=true){
+ const kit=blank(),parts:Piece[]=[],forms=templates.map(form),family:number[][]=[]
+ kit.mode=boxes.length===4?(present&&!present[0]&&!present[1]?1:2):0;kit.long=long
+ const bases:string[]=[]
+ let mirrored=false
+ for(const [slot,box] of boxes.entries()){
+ if(present&&!present[slot])continue
+ const a=slicePanel(p,mask,box),{width:w,height:h,inside,data}=a
+ if(slot<2){
+ const row=cutRows(w,h,i=>!!inside[i])[Math.floor(h*.67)]
+ const ratio=(row[2]+row[3])/2/w
+ if(ratio<.473||ratio>.527)mirrored=true
+ }
+ const colors=swatches(a),base=colors[0].rgb,ground=toHex(base),leg=slot>=2
+ bases.push(ground)
+ const labels=new Uint8Array(inside.length)
+ const inks:Ink[]=[{label:'Fondo',ink:ground,group:''},{label:'Textura',ink:ground,group:'texture'}]
+ const words=[...lettering(a,base,false),...lettering(a,base,true)].slice(0,3)
+ for(const word of words){
+ const id=inks.push({label:word.label+' · '+word.text,transcript:word.text,ink:word.color,group:''})-1
+ for(const i of word.indices)labels[i]=id
+ }
+ // Pick common inks after text removal, preventing white lettering from becoming pattern.
+ const counts=new Map<number,number>()
+ for(let i=0;i<labels.length;i++)if(inside[i]&&!labels[i]){
+ const k=4*i,id=(data[k]>>4)*256+(data[k+1]>>4)*16+(data[k+2]>>4)
+ counts.set(id,(counts.get(id)||0)+1)
+ }
+ const palette:number[][]=[],ids:number[]=[]
+ for(const c of colors){
+ const rgb=c.rgb,key=(rgb[0]>>4)*256+(rgb[1]>>4)*16+(rgb[2]>>4)
+ if((counts.get(key)||0)<w*h*.0015||delta(rgb,base)<sensitivity||palette.some(t=>delta(t,rgb)<Math.max(26,2*sensitivity)||sensitivity>23&&alongRamp(base,t,rgb)))continue
+ const neutral=peak(rgb)<35
+ let idx=family.findIndex(t=>delta(t,rgb)<37)
+ if(idx<0){idx=family.length;family.push(rgb)}
+ ids.push(inks.push({label:neutral?'Patrón '+(idx+1):'Gráfica '+(idx+1),ink:toHex(rgb),group:'pigment-'+idx})-1)
+ palette.push(rgb)
+ if(palette.length>=4)break
+ }
+ let extras=0
+ for(let i=0;i<labels.length;i++)if(inside[i]&&!labels[i]){
+ const color=colorAt(a,i),diff=delta(color,base)
+ if(diff<sensitivity){if(diff>=Math.max(12,sensitivity*.43))labels[i]=1;continue}
+ let best=Infinity,id=0
+ for(let j=0;j<palette.length;j++){
+ const d=delta(color,palette[j]);if(d<best){id=ids[j];best=d}
+ }
+ if(!id||best>100){
+ if(!extras)extras=inks.push({label:'Detalles',group:'',ink:toHex(color)})-1
+ id=extras
+ }
+ labels[i]=id
+ }
+ // Preserve anti-aliased lettering even after moving or hiding a name.
+ for(let q=0;q<words.length;q++)for(const i of words[q].indices){
+ const n=4*i
+ for(const u of [i-1,i+1,i-w,i+w])if(inside[u]&&labels[u]!==q+2){
+ const color=colorAt(a,u),bright=data[n]>127
+ if(peak(color)<32&&(bright?color[0]>base[0]+46:color[0]<base[0]-46))labels[u]=q+2
+ }
+ }
+ for(const z of selections.filter(z=>z.slot===slot)){
+ const [l,t,r,b]=z.box.map((v,i)=>Math.round(v*(i%2?p.height:p.width)/1000)-(i%2?a.y:a.x))
+ if(z.text){
+ const matched=words.findIndex(word=>word.indices.filter(v=>v%w>=l&&v%w<r&&Math.floor(v/w)>=t&&Math.floor(v/w)<b).length>word.indices.length*.64)
+ if(matched!==-1){
+ inks[matched+2].transcript=z.text;inks[matched+2].label=z.label+' · '+z.text;continue
+ }
+ }
+ const id=inks.push({label:z.label,group:'',ink:'#ffffff',transcript:z.text})-1
+ for(let y=Math.max(0,t);y<Math.min(h,b);y++)for(let x=Math.max(0,l);x<Math.min(w,r);x++){
+ const i=y*w+x
+ if(inside[i]&&(z.all||labels[i]>1)&&(!z.auto||labels[i]>words.length+1))labels[i]=id
+ }
+ }
+ if(slot===0||slot===1){
+ const cloth={a:ground,b:toHex(palette[0]||base),pattern:0}
+ kit[slot?'back':'front']=cloth
+ if(!slot||present&&!present[0]){
+ kit.left={...cloth};kit.right={...cloth};kit.piping=ground;kit.cuffL=kit.cuffR=ground
+ const x=(cutRows(w,h,i=>!!inside[i])[Math.floor(h*.7)])
+ const cx=(x[0]+x[1])/2
+ let hits=0,end=0
+ const accent=palette.find(c=>peak(c)>48)
+ if(accent)for(let y=0;y<.22*h;y++)for(let u=Math.floor(cx-.032*w);u<=cx+.032*w;u++)if(delta(colorAt(a,y*w+u),accent)<36){hits++;end=Math.max(end,y/h)}
+ kit.trim=hits>w*h*.0005?toHex(accent!):ground
+ kit.neck=end>.162?1:0
+ }
+ }else if(slot===2||present&&!present[2]){
+ kit.pants={a:ground,b:toHex(palette[0]||base),pattern:0}
+ kit.legL=kit.legR=kit.belt=kit.hem=ground
+ }
+ // The editor adds its own collar. Remove only the matching trim inside the neck field.
+ if(!leg&&kit.trim!==ground){
+ const row=cutRows(w,h,i=>!!inside[i])[Math.floor(h*.7)],center=(row[0]+row[1])/2
+ const trim=[1,3,5].map(i=>parseInt(kit.trim.slice(i,i+2),16))
+ for(let y=0;y<h*(slot?.068:.216);y++)for(let x=Math.max(0,Math.round(center-w*.19));x<Math.min(w,center+w*.19);x++){
+ const i=y*w+x
+ if(labels[i]>1+words.length&&delta(colorAt(a,i),trim)<70)labels[i]=0
+ }
+ }
+ if(patterns){
+ attachEdges(labels,data,w,base,ids,[1,...ids,...(extras?[extras]:[])])
+ let budget=Math.floor((48-selections.length)/(present?.filter(Boolean).length||boxes.length))-inks.length+1+selections.filter(z=>z.slot===slot).length
+ for(const id of [...ids,1]){
+ if(budget<=0)break
+ const ink=inks[id],group=id===1?'pigment-texture':ink.group
+ budget-=partition(labels,w,id,budget,key=>inks.push({...ink,label:familyTitle(key),group:group+'-'+key})-1)
+ }
+ }
+ const layers=mapPiece(a,slot,templates[+leg],forms[+leg],labels,inks,original?.[slot])
+ // Put all text and manually selected artwork on top for easier editing.
+ parts.push(...layers.filter(v=>!v.transcript),...layers.filter(v=>v.transcript))
+ }
+ if(present){
+ if(!present[0])kit.front={...kit.back}
+ if(!present[1])kit.back={...kit.front}
+ }
+ return {kit,parts,bases,mirrored}
+}
+export function finishSheet(result:ReturnType<typeof scanSheet>,images:string[],title:string){
+ const k:Kit={...result.kit,title:title.slice(0,48)}
+ k.layers=result.parts.map((v,i):Layer=>positioned({
+ ...layer('image',v.label,+(v.slot>=2),v.slot%2),id:'scan-kit-'+crypto.randomUUID(),zone:'all',src:images[i],
+ color:v.ink,nativeInk:v.ink,group:v.group,transcript:v.transcript||'',x:v.x,y:v.y,w:v.w,h:v.h,locked:v.group==='texture'
+ }))
+ if(k.layers.length>48)throw Error('Hay demasiadas zonas. Agrupa varias tintas antes de continuar.')
+ return k
+}

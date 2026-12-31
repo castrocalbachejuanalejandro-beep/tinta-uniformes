@@ -1,0 +1,17 @@
+{
+  "name": "tinta-uniformes",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "react": "19.2.6",
+    "react-dom": "19.2.6",
+    "lucide-react": "1.31.0",
+    "three": "0.180.0",
+    "@fontsource-variable/dm-sans": "5.2.8",
+    "esbuild": "0.28.0"
+  }
+}
