@@ -68,6 +68,7 @@ export function missingView(k:Kit,present:boolean[]){
  const face=present[i]?1:0
  const a=part?k.pants:k[face?'front':'back']
  if(!part)k[face?'back':'front']={...a}
+ if(part)continue
  let repeated=false
  for(const l of k.layers){
  if(l.part!==part||l.face===face||l.transcript||l.hidden||!l.group?.startsWith('pigment-'))continue

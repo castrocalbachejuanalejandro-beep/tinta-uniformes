@@ -1,3 +1,4 @@
+import type {View,Fill} from './completion'
 import {useEffect,useState} from 'react'
 import {Sparkles} from 'lucide-react'
 import {blank,restore,positioned,type Kit} from './model'
@@ -6,7 +7,7 @@ import {flatKit} from './draw'
 import {proposal} from './proposal'
 import type {Box} from './recognition'
 
-export type Vision={summary:string,boxes?:Box[],regions:{label:string,text?:string,box:Box,slot:number}[]}
+export type Vision={views?:View[],fills?:Fill[],summary:string,boxes?:Box[],regions:{label:string,text?:string,box:Box,slot:number}[]}
 export function useDeep():string{return 'local'}
 export async function callDeep(data:object){
  const res=await fetch('/api/deepseek',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
@@ -74,7 +75,7 @@ export async function deepStamp(prompt:string,context:object,reference?:string){
  return {summary,src:c.toDataURL('image/png')}
 }
 export function AccessLink(){return <a className="deep-login" target="_top" href="/signin-with-chatgpt?return_to=%2F">Iniciar sesión para usar DeepSeek</a>}
-export function DeepVision({src,context,accept}:{src:string,context:object,accept:(r:Vision)=>void}){
+export function DeepVision({src,context,accept,separate=false}:{separate?:boolean,src:string,context:object,accept:(r:Vision)=>void}){
  const access=useDeep()
  const [mode,choose]=useState('general'),[busy,work]=useState(false),[result,answer]=useState<Vision>(),[msg,say]=useState('')
  const token=JSON.stringify(context)
@@ -84,15 +85,15 @@ export function DeepVision({src,context,accept}:{src:string,context:object,accep
  async function run(){
  work(true);answer(undefined);say('')
  try{
- const r:Vision=await callDeep({action:'inspect',mode,image:src,context:token})
+ const r:Vision=await callDeep({action:separate?'separate':'inspect',mode,image:src,context:token})
  answer(r)
  }catch(e){say(e instanceof Error?e.message:'Error de conexión.')}finally{work(false)}
  }
- return <details className="deep-box"><summary><Sparkles size={15}/> Refinar con DeepSeek</summary>
+ return <details className="deep-box"><summary><Sparkles size={15}/> {separate?'Identificar piezas y completar diseño con DeepSeek':'Refinar con DeepSeek'}</summary>
  <p>Al analizar, se envía a DeepSeek una vista reducida con los textos visibles y los marcos. Puede consumir saldo. Revisa las sugerencias antes de usarlas.</p>
  <div className="scan-actions"><select aria-label="Análisis DeepSeek" value={mode} disabled={busy} onChange={e=>choose(e.target.value)}><option value="general">General</option><option value="reasoning">Razonamiento</option></select>
- <button onClick={run} disabled={busy}>{busy?'Analizando…':'Analizar imagen'}</button></div>
- {result&&<><p>{result.summary}</p><p>{result.regions.map(r=>r.text||r.label).join(' · ')}</p>
+ <button onClick={run} disabled={busy}>{busy?'Analizando…':separate?'Analizar y proponer las partes que faltan':'Analizar imagen'}</button></div>
+ {result&&<><p>{result.summary}</p>{result.views&&<p>{result.views.map(v=>['Camiseta · Frente','Camiseta · Espalda','Pantaloneta · Frente','Pantaloneta · Espalda'][v.slot]).join(' / ')}. {result.fills?.length||0} propuestas de continuidad.</p>}<p>{result.regions.map(r=>r.text||r.label).join(' · ')}</p>
  <button onClick={()=>{try{accept(result);answer(undefined);say('Se aplicó la propuesta. Revisa las capas.')}catch(e){say(e instanceof Error?e.message:'Revisa las sugerencias.')}}}>Aplicar propuesta</button></>}
  {msg&&<p role="status">{msg}</p>}</details>
 }

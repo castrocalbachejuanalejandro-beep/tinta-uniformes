@@ -10,13 +10,19 @@ export const productOf=(k:Kit)=>k.mode===1?'Pantaloneta':k.neck===2?'Camisa':'Ca
 export const description=(k:Kit)=>productOf(k)+(k.mode===2?' + pantaloneta':'')
 // Only migrate confidently isolated player data. Keep team lettering as artwork.
 export function splitNames(k:Kit):Kit{
- const num=k.layers.find(l=>!l.hidden&&l.transcript&&/^\d{1,3}$/.test(l.transcript)&&/^(dorsal|número|numero)\b/i.test(l.label))
+ const numbers=k.layers.filter(l=>!l.hidden&&l.transcript&&/^\d{1,3}$/.test(l.transcript)&&/^(dorsal|número|numero)\b/i.test(l.label))
+ const num=numbers.find(l=>!l.part&&l.face===1)||numbers.find(l=>!l.part)||numbers[0]
  const player=k.layers.find(l=>!l.hidden&&!l.part&&l.face===1&&l.transcript&&(/^(nombre|jugador)\b/i.test(l.label)||num&&num.face===1&&!num.part&&/^texto\b/i.test(l.label)&&l.y<num.y&&l.y<355))
  if(!num&&!player)return k
- const out={...k,layers:k.layers.filter(l=>l!==player&&l!==num)}
+ const same=numbers.filter(v=>v.transcript===num?.transcript)
+ const out={...k,layers:k.layers.filter(l=>l!==player&&!same.includes(l))}
  if(num){
- const key=num.part?'legNumber':'number'
- out[key]={...out[key],value:num.transcript!,face:num.face}
+ for(const part of [0,1]){
+ const known=same.filter(v=>v.part===part)
+ if(!known.length)continue
+ const key=part?'legNumber':'number'
+ out[key]={...out[key],value:num.transcript!,face:known.some(v=>v.face!==known[0].face)?2:known[0].face}
+ }
  if(k.mode===2&&num.part)out.number={...out.number,value:num.transcript!,face:1}
  }
  if(player)out.player={...out.player,value:player.transcript!.slice(0,32),face:1}

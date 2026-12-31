@@ -1,3 +1,4 @@
+import {palette as accentOf,outlineMask,seamArt,projectLegs,projectPhoto,type Scene,type View} from './completion'
 import {extendCloth,unwrapSleeves} from './extend'
 import {partition,familyTitle,attachEdges} from './pattern-analysis'
 import {blank,clamp,layer,positioned,type Kit,type Layer} from './model'
@@ -45,7 +46,7 @@ function cutRows(width:number,height:number,at:(i:number)=>boolean){
 function form(p:Pixels){
  return cutRows(p.width,p.height,i=>p.data[4*i+3]>110)
 }
-function mapPiece(p:Panel,slot:number,target:Pixels,edges:number[][],labels:Uint8Array,info:Ink[],original?:number[],extend=false,long=false){
+function mapPiece(p:Panel,slot:number,target:Pixels,edges:number[][],labels:Uint8Array,info:Ink[],original?:number[],extend=false,long=false,sourcePhoto?:Pixels,view?:View){
  const {width:w,height:h}=p,leg=slot>=2
  const source=cutRows(w,h,i=>p.inside[i]===1)
  const sourceCenter=leg?w/2:(source[Math.floor(h*.67)][2]+source[Math.floor(h*.67)][3])/2
@@ -132,6 +133,11 @@ function mapPiece(p:Panel,slot:number,target:Pixels,edges:number[][],labels:Uint
  }
  }
  }
+ if(extend&&leg&&sourcePhoto&&view)projectLegs(p,size,map)
+ if(extend&&!leg&&sourcePhoto&&view)projectPhoto(p,sourcePhoto,view,size,map,long,i=>{
+ const t=info[labels[i]]
+ return !!t.transcript||!!labels[i]&&!t.group&&t.label!=='Detalles'
+ })
  for(let j=0;j<map.length;j++)if(map[j]){
  const id=labels[map[j]-1]
  if(!id){map[j]=0;continue}
@@ -151,24 +157,29 @@ function mapPiece(p:Panel,slot:number,target:Pixels,edges:number[][],labels:Uint
  }
  return pieces.filter((v):v is NonNullable<typeof v>=>!!v)
 }
-export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[],long=false,sensitivity=30,selections:Selection[]=[],present?:boolean[],original?:number[][],patterns=true,extend=false){
+export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[],long=false,sensitivity=30,selections:Selection[]=[],present?:boolean[],original?:number[][],patterns=true,extend=false,scene?:Scene){
  const kit=blank(),parts:Piece[]=[],forms=templates.map(form),family:number[][]=[]
  kit.mode=boxes.length===4&&(!present||present[2]||present[3])?(present&&!present[0]&&!present[1]?1:2):0;kit.long=long
  const bases:string[]=[]
+ let seam:ReturnType<typeof seamArt>
  let mirrored=false
  for(const [slot,box] of boxes.entries()){
  if(present&&!present[slot])continue
- const a=slicePanel(p,mask,box),{width:w,height:h,inside,data}=a
+ const view=scene?.views.find(v=>v.slot===slot)
+ const a=slicePanel(p,view?.outline?.length?outlineMask(p,view):mask,box),{width:w,height:h,inside,data}=a
+ if(scene?.poster&&slot>=2&&!view?.outline){
+ for(let y=0;y<h*.11;y++)for(let x=0;x<w;x++)if(x<w*.09||x>w*.76||y<h*.045)inside[y*w+x]=0
+ }
  if(slot<2){
  const row=cutRows(w,h,i=>!!inside[i])[Math.floor(h*.67)]
  const ratio=(row[2]+row[3])/2/w
  if(ratio<.473||ratio>.527)mirrored=true
  }
- const colors=swatches(a),base=colors[0].rgb,ground=toHex(base),leg=slot>=2
+ const colors=swatches(a),base=colors[0]?.rgb||[0,0,0],ground=toHex(base),leg=slot>=2
  bases.push(ground)
  const labels=new Uint8Array(inside.length)
  const inks:Ink[]=[{label:'Fondo',ink:ground,group:''},{label:'Textura',ink:ground,group:'texture'}]
- const words=[...lettering(a,base,false),...lettering(a,base,true)].slice(0,3)
+ const words=scene?.poster?[]:[...lettering(a,base,false),...lettering(a,base,true)].slice(0,3)
  for(const word of words){
  const id=inks.push({label:word.label+' · '+word.text,transcript:word.text,ink:word.color,group:''})-1
  for(const i of word.indices)labels[i]=id
@@ -237,11 +248,11 @@ export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[
  const id=inks.push({label:z.label,group:'',ink:'#ffffff',transcript:z.text})-1
  for(let y=Math.max(0,t);y<Math.min(h,b);y++)for(let x=Math.max(0,l);x<Math.min(w,r);x++){
  const i=y*w+x
- if(inside[i]&&(z.all||labels[i]>1)&&(!z.auto||labels[i]>words.length+1))labels[i]=id
+ if(inside[i]&&(z.all||labels[i]>1)&&(!z.auto||z.all||labels[i]>words.length+1))labels[i]=id
  }
  }
  if(slot===0||slot===1){
- const cloth={a:ground,b:toHex(palette[0]||base),pattern:0}
+ const cloth={a:ground,b:scene?accentOf(a,base)||ground:toHex(palette[0]||base),pattern:0}
  kit[slot?'back':'front']=cloth
  if(!slot||present&&!present[0]){
  kit.left={...cloth};kit.right={...cloth};kit.piping=ground;kit.cuffL=kit.cuffR=ground
@@ -254,11 +265,11 @@ export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[
  kit.neck=end>.162?1:0
  }
  }else if(slot===2||present&&!present[2]){
- kit.pants={a:ground,b:toHex(palette[0]||base),pattern:0}
+ kit.pants={a:ground,b:present&&present[2]!==present[3]?accentOf(a,base)||toHex(palette[0]||base):toHex(palette[0]||base),pattern:0}
  kit.legL=kit.legR=kit.belt=kit.hem=ground
  }
  // The editor adds its own collar. Remove only the matching trim inside the neck field.
- if(!leg&&kit.trim!==ground){
+ if(!leg&&kit.trim!==ground&&!scene?.poster){
  const row=cutRows(w,h,i=>!!inside[i])[Math.floor(h*.7)],center=(row[0]+row[1])/2
  const trim=[1,3,5].map(i=>parseInt(kit.trim.slice(i,i+2),16))
  for(let y=0;y<h*(slot?.068:.216);y++)for(let x=Math.max(0,Math.round(center-w*.19));x<Math.min(w,center+w*.19);x++){
@@ -275,7 +286,16 @@ export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[
  budget-=partition(labels,w,id,budget,key=>inks.push({...ink,label:familyTitle(key),group:group+'-'+key})-1)
  }
  }
- const layers=mapPiece(a,slot,templates[+leg],forms[+leg],labels,inks,original?.[slot],extend,long)
+ if(extend&&view?.cut?.length&&scene?.fills?.some(v=>v.slot===slot)){
+ // A proposed vector underlay is visible only in the holes. Base-colour
+ // pixels from the original photograph must remain opaque as well.
+ for(let j=0;j<inside.length;j++)if(inside[j]&&!labels[j])labels[j]=1
+ }
+ if(leg&&present&&!present[slot^1])seam=seamArt(a,base,slot^1,i=>{
+ const ink=inks[labels[i]]
+ return !!ink.transcript||!!labels[i]&&!ink.group&&ink.label!=='Detalles'
+ })
+ const layers=mapPiece(a,slot,templates[+leg],forms[+leg],labels,inks,original?.[slot],extend,long,p,scene?.poster||view?.axis?.length||view?.cut?.length?view:undefined)
  // Put all text and manually selected artwork on top for easier editing.
  parts.push(...layers.filter(v=>!v.transcript),...layers.filter(v=>v.transcript))
  }
@@ -283,7 +303,7 @@ export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[
  if(!present[0])kit.front={...kit.back}
  if(!present[1])kit.back={...kit.front}
  }
- return {kit,parts,bases,mirrored,extend}
+ return {kit,parts,bases,mirrored,extend,seam}
 }
 export function finishSheet(result:ReturnType<typeof scanSheet>,images:string[],title:string){
  const k:Kit={...result.kit,title:title.slice(0,48)}

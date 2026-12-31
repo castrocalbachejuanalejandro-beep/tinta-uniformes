@@ -1,6 +1,7 @@
+import {floorMask,poster} from './poster'
 import {foreground,layout,sheetBoxes,type Layout} from './sheet-layout'
 import type {Pixels,Box} from './recognition'
-export type ViewLayout=Layout&{kind?:'pair'|'stacked'|'strip'|'cards'|'single'|'collage'|'kit',frames?:Box[],present?:boolean[],stop?:number}
+export type ViewLayout=Layout&{textured?:boolean,kind?:'poster'|'pair'|'stacked'|'strip'|'cards'|'single'|'collage'|'kit',frames?:Box[],present?:boolean[],stop?:number}
 const bands=(counts:Uint32Array,threshold:number,min:number,join:number)=>{
  const runs:number[][]=[]
  let last=-1
@@ -82,7 +83,10 @@ export function discover(p:Pixels):ViewLayout{
  const {width:w,height:h}=p
  const boxes=cards(p)
  if(boxes)return {kind:'cards',boxes:[...boxes,boxes[2]],frames:boxes,paired:true,shorts:false}
+ const floor=h>w*.68?floorMask(p):undefined
+ if(floor){const v=poster(p,floor,true);if(v)return v}
  const stop=detailStrip(p),mask=viewMask(p,stop),info=layout(p,mask)
+ if(!stop&&h>w*.68){const v=poster(p,mask,false);if(v)return v}
  const {rows,cols}=projections(mask,w,h)
  const xs=bands(cols,h*.033,w*.105,Math.max(2,w*.009)),ys=bands(rows,w*.04,h*.17,Math.max(2,h*.006))
  function tight(x0:number,y0:number,x1:number,y1:number):Box{
