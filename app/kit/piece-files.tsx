@@ -59,7 +59,7 @@ export function PieceFiles({files,change,back,done,close}:{files:(PieceFile|null
  }
  return <div className="veil scan-veil"><div role="dialog" aria-label="Cargar por piezas" className="pop scan piece-files">
  <div className="row"><button title="Volver" onClick={back}><ArrowLeft/></button><h2>Subir por piezas</h2><div className="space"/><button title="Cerrar" onClick={close}><X/></button></div>
- <p>Elige solo las vistas que tengas. Cada archivo debe mostrar una pieza extendida. Las vistas que falten quedarán sin estampado.</p>
+ <p>Elige solo las vistas que tengas. Cada archivo debe mostrar una pieza extendida. Si falta una cara, puedes proponerle un fondo a juego. No se copian los textos reconocidos.</p>
  <input ref={input} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)pick(f)}}/>
  <div className="piece-slots">{files.map((v,i)=><div key={i}><button disabled={busy} onClick={()=>{slot.current=i;input.current?.click()}} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!busy&&e.dataTransfer.files[0]){slot.current=i;pick(e.dataTransfer.files[0])}}}>
  {v?<img alt="" src={v.thumb}/>:<Upload/>}<b>{slots[i]}</b><small>{v?v.w+' × '+v.h+' · Cambiar':'Seleccionar imagen'}</small></button>

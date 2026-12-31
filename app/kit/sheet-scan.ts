@@ -1,3 +1,4 @@
+import {extendCloth} from './extend'
 import {partition,familyTitle,attachEdges} from './pattern-analysis'
 import {blank,clamp,layer,positioned,type Kit,type Layer} from './model'
 import {slicePanel,delta,toHex,colorAt,type Panel} from './sheet-layout'
@@ -44,7 +45,7 @@ function cutRows(width:number,height:number,at:(i:number)=>boolean){
 function form(p:Pixels){
  return cutRows(p.width,p.height,i=>p.data[4*i+3]>110)
 }
-function mapPiece(p:Panel,slot:number,target:Pixels,edges:number[][],labels:Uint8Array,info:Ink[],original?:number[]){
+function mapPiece(p:Panel,slot:number,target:Pixels,edges:number[][],labels:Uint8Array,info:Ink[],original?:number[],extend=false,long=false){
  const {width:w,height:h}=p,leg=slot>=2
  const source=cutRows(w,h,i=>p.inside[i]===1)
  const sourceCenter=leg?w/2:(source[Math.floor(h*.67)][2]+source[Math.floor(h*.67)][3])/2
@@ -56,10 +57,11 @@ function mapPiece(p:Panel,slot:number,target:Pixels,edges:number[][],labels:Uint
  function profile(rows:number[][],center:number,side:number,leg:boolean){
  const H=rows.length,sign=side?1:-1
  const edge=(y:number)=>(rows[clamp(Math.round(y*H),0,H-1)][side]-center)*sign
+ const midWidth=Array.from({length:13},(_,i)=>edge(.58+i*.012)).sort((a,b)=>a-b)[6]
  const radius=Array.from({length:H},(_,i)=>{
  const t=i/H
  if(leg)return edge(clamp(t,.04,.83))
- const start=edge(.56)
+ const start=extend?midWidth:edge(.56)
  if(t<.35)return Math.max(start,center*.54)
  if(t<.56){
  const outer=Math.max(start,center*.54)
@@ -87,30 +89,53 @@ function mapPiece(p:Panel,slot:number,target:Pixels,edges:number[][],labels:Uint
  const x1=side?Math.floor(size/2):0,x2=side?size:Math.floor(size/2)
  for(let x=x1;x<x2;x++){
  const tx=(x*target.width/size-mid)*sign
- const arm=!leg&&tx>T&&v<.495
+ const arm=!leg&&tx>(extend?.286*target.width:T)&&v<(long?1:.495)
  let u=0,sy=v
  if(leg)u=tx/T*R
  else if(arm){
- const dist=clamp((tx-T)/(mid-T),0,1)
+ const boundary=extend?.286*target.width:T
+ const dist=clamp((tx-boundary)/(mid-boundary),0,1)
  const max=Math.max(...reach),short=reach[side]<max*.895
  u=R+(max-R)*dist
  sy=v*(1+.13*clamp((v-.18)/.24,0,1)*(1-dist))
  if(short&&dist>.12)u=-u
  }else{
- const z=Math.min(T*.67,flat*.64)
+ const breadth=extend?.286*target.width:T
+ const z=Math.min(breadth*.67,flat*.64)
  const fixed=z*chest/flat
- u=tx<z?tx*chest/flat:fixed+(R-fixed)*clamp((tx-z)/Math.max(T-z,1),0,1)
- if(tx>T&&v>.49)u=R+tx-T
+ u=tx<z?tx*chest/flat:fixed+(R-fixed)*clamp((tx-z)/Math.max(breadth-z,1),0,1)
+ if(tx>breadth&&v>(long?1:.49))u=R+tx-breadth
  }
  const Y=clamp(Math.round(sy*(h-1)),0,h-1)
  u=axis+u*sign
  const i=Y*w+clamp(Math.round(u),0,w-1),id=labels[i]
- if(!id)continue
- const r=bounds[id]
+ if(extend){
+ const ti=(Math.floor(y*target.height/size)*target.width+Math.floor(x*target.width/size))*4
+
+ if(!p.inside[i]||u<0||u>=w||sy>1||(leg||arm)&&target.data[ti+3]<100)continue
+ }else if(!id)continue
  map[y*size+x]=i+1
+ }
+ }
+ }
+ if(extend)extendCloth(map,size,leg,long,labels,info.map((v,i)=>i===0||!v.transcript&&(v.group.startsWith('pigment')||v.group==='texture'||v.label==='Detalles')))
+ if(extend&&!leg){
+ // Remove the photographed collar after rectification, without sampling through
+ // the opening or moving a back crest upward. Preserve protected annotations.
+ const neck=slot===0?.158:.054
+ for(let y=0;y<neck*size;y++){
+ const half=Math.floor((.032+.108*Math.sqrt(1-(y/(neck*size))**2))*size)
+ for(let x=Math.floor(size/2)-half;x<=Math.floor(size/2)+half;x++){
+ const j=y*size+x,t=info[labels[map[j]-1]]
+ if(t&&!t.transcript&&(t.group||t.label==='Detalles'))map[j]=0
+ }
+ }
+ }
+ for(let j=0;j<map.length;j++)if(map[j]){
+ const id=labels[map[j]-1]
+ if(!id){map[j]=0;continue}
+ const r=bounds[id],x=j%size,y=Math.floor(j/size)
  r[0]=Math.min(r[0],x);r[1]=Math.min(r[1],y);r[2]=Math.max(r[2],x);r[3]=Math.max(r[3],y);r[4]++
- }
- }
  }
  const pieces=bounds.map(([l,t,r,b,n],id)=>{
  if(n<Math.max(8,size*size*.00008)&&!info[id].transcript)return null
@@ -125,9 +150,9 @@ function mapPiece(p:Panel,slot:number,target:Pixels,edges:number[][],labels:Uint
  }
  return pieces.filter((v):v is NonNullable<typeof v>=>!!v)
 }
-export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[],long=false,sensitivity=30,selections:Selection[]=[],present?:boolean[],original?:number[][],patterns=true){
+export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[],long=false,sensitivity=30,selections:Selection[]=[],present?:boolean[],original?:number[][],patterns=true,extend=false){
  const kit=blank(),parts:Piece[]=[],forms=templates.map(form),family:number[][]=[]
- kit.mode=boxes.length===4?(present&&!present[0]&&!present[1]?1:2):0;kit.long=long
+ kit.mode=boxes.length===4&&(!present||present[2]||present[3])?(present&&!present[0]&&!present[1]?1:2):0;kit.long=long
  const bases:string[]=[]
  let mirrored=false
  for(const [slot,box] of boxes.entries()){
@@ -235,7 +260,7 @@ export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[
  budget-=partition(labels,w,id,budget,key=>inks.push({...ink,label:familyTitle(key),group:group+'-'+key})-1)
  }
  }
- const layers=mapPiece(a,slot,templates[+leg],forms[+leg],labels,inks,original?.[slot])
+ const layers=mapPiece(a,slot,templates[+leg],forms[+leg],labels,inks,original?.[slot],extend,long)
  // Put all text and manually selected artwork on top for easier editing.
  parts.push(...layers.filter(v=>!v.transcript),...layers.filter(v=>v.transcript))
  }
@@ -243,12 +268,12 @@ export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[
  if(!present[0])kit.front={...kit.back}
  if(!present[1])kit.back={...kit.front}
  }
- return {kit,parts,bases,mirrored}
+ return {kit,parts,bases,mirrored,extend}
 }
 export function finishSheet(result:ReturnType<typeof scanSheet>,images:string[],title:string){
  const k:Kit={...result.kit,title:title.slice(0,48)}
  k.layers=result.parts.map((v,i):Layer=>positioned({
- ...layer('image',v.label,+(v.slot>=2),v.slot%2),id:'scan-kit-'+crypto.randomUUID(),zone:'all',src:images[i],
+ ...layer('image',v.label,+(v.slot>=2),v.slot%2),id:(result.extend?'scan-rect-':'scan-kit-')+crypto.randomUUID(),zone:'all',src:images[i],
  color:v.ink,nativeInk:v.ink,group:v.group,transcript:v.transcript||'',x:v.x,y:v.y,w:v.w,h:v.h,locked:v.group==='texture'
  }))
  if(k.layers.length>48)throw Error('Hay demasiadas zonas. Agrupa varias tintas antes de continuar.')

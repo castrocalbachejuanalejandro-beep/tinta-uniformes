@@ -214,6 +214,10 @@ export async function surface(k:Kit,part:number,back:boolean,res=1200){
  if(!part&&l.zone==='sleeves'){
  const edge=k.long?'M390 70 Q205 148 249 411 L205 1020 H-5V-5H390Z':'M389 64 Q213 155 228 350 L183 560 H-5V-5H390Z'
  const arms=new Path2D(edge);arms.addPath(new Path2D(edge),new DOMMatrix([-1,0,0,1,1000,0]));g.clip(arms)
+ if(l.id.startsWith("scan-flat-sleeve")){
+ for(const side of [0,1]){g.save();if(side){g.translate(1000,0);g.scale(-1,1)}g.beginPath();g.rect(0,0,500,1000);g.clip();g.scale(.79,k.long?1:.455);if(back)g.translate(-265,0);await graphic(g,l);g.restore()}
+ g.restore();continue
+ }
  }
  if(!part&&under(l))g.clip(new Path2D(k.long?'M390 70 Q205 148 249 411 L205 1020 H795 L751 411 Q795 148 610 70 L610 0 H390Z':'M389 64 Q213 155 228 350 L183 560 V1000 H817 V560 L772 350 Q787 155 611 64 V0 H389Z'))
  await graphic(g,l)

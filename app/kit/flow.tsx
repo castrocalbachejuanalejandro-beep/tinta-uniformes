@@ -162,8 +162,8 @@ export function Flow(){
  <button className="option purple" onClick={()=>choose('Chat')}><i><Sparkles/></i><span><strong>No, quiero crearlo</strong><small>Describe tu idea y compara hasta 3 diseños</small></span><ChevronRight/></button>
  </>:page===0?<><h1>{chat?'Crea tu diseño':active?'Tu diseño':'Sube tu diseño'}</h1>
  <Product k={k} change={kit=>active?update({...active,kit,alt:undefined,advice:undefined}):product(kit)}/>
- {!chat?<>{!active&&<p>¿Tienes una foto del uniforme o una lámina con varias piezas?</p>}
- <button className="option purple" onClick={()=>show(true)}><i><ScanLine/></i><span><strong>Importar uniforme</strong><small>Escanear una foto, ambas caras o varias piezas</small></span><ChevronRight/></button>
+ {!chat?<>{!active&&<p>Elige cómo está organizado tu archivo. Para separar prendas y completar los bordes, usa el escáner.</p>}
+ <button className="option purple" onClick={()=>show(true)}><i><ScanLine/></i><span><strong>Importar uniforme</strong><small>Una lámina con varias vistas o una imagen por cara</small></span><ChevronRight/></button>
  <label className="option"><i><Upload/></i><span><strong>Subir arte o proyecto</strong><small>Estampado frontal, JSON o PDF de Tinta</small></span><input type="file" accept={accept+',.json,.pdf'} onChange={e=>{const f=e.target.files?.[0];if(f)void task('Leyendo diseño…',()=>upload(f));e.target.value=''}}/></label>
  {active&&<><p>Revisa las dos caras. Usa un original sin datos personales si están impresos en la imagen.</p>{select}</>}</>:<>
  {deep==='owner'?<label>Motor<select value={engine} onChange={e=>motor(e.target.value)}><option value="local">Motor local</option><option value="general">DeepSeek · General</option><option value="reasoning">DeepSeek · Razonamiento</option></select></label>:<small>Motor local · Crea con colores, formas y motivos disponibles.</small>}

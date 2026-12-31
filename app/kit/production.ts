@@ -94,6 +94,9 @@ export async function paint(g:G,p:Piece,k:Kit,assets:Assets,pass='all',index=-1)
  return
  }
  if(i===2||i===3){
+ const flat=art.find(l=>!l.hidden&&l.id.startsWith('scan-flat-sleeve'))
+ if(flat){await graphic(g,flat,assets);return}
+ if(k.layers.some(l=>!l.hidden&&l.id.startsWith('scan-flat-sleeve'))&&pass!=='base')return
  const left=i===2,trim=left?k.cuffL:k.cuffR
  if(pass==='base'){g.fillStyle=left?k.left.a:k.right.a;g.fillRect(0,0,1000,1000);return}
  for(const reverse of [false,true]){
@@ -103,7 +106,17 @@ export async function paint(g:G,p:Piece,k:Kit,assets:Assets,pass='all',index=-1)
  fabric(left?k.left:k.right,trim,true)
  const mirror=left!==reverse
  if(mirror){g.translate(1000,0);g.scale(-1,1)}
- for(const l of art)if(!l.hidden&&!l.part&&!under(l)&&shows(l.face,reverse)&&((l.x-span(l)<250&&!mirror)||(l.x+span(l)>750&&mirror)))await graphic(g,l,assets,p.w*2/(p.h*(k.long?1:2.2)))
+ for(const l of art)if(!l.hidden&&!l.part&&!under(l)&&shows(l.face,reverse)&&((l.x-span(l)<250&&!mirror)||(l.x+span(l)>750&&mirror))){
+ g.save()
+ // The expanded atlas reserves exactly 214/1000 of each side for a sleeve.
+ if(l.id.startsWith('scan-rect-')){
+ if(mirror)g.translate(1000,0)
+ g.scale(250/214,1)
+ if(mirror)g.translate(-1000,0)
+ }
+ await graphic(g,l,assets,p.w*2/(p.h*(k.long?1:2.2)))
+ g.restore()
+ }
  g.restore()
  }
  if(trimPass){g.fillStyle=trim;g.fillRect(0,k.long?932:898,1000,110)}

@@ -9,7 +9,7 @@ import {flatKit} from './draw'
 import {PieceFiles,type UploadPiece} from './piece-files'
 import {DeepVision} from './deep'
 import {KitImport} from './kit-import'
-import {foreground,layout,type Layout} from './sheet-layout'
+import {discover,type ViewLayout as Layout} from './views'
 import {director} from './director'
 import {download} from './io'
 
@@ -46,8 +46,13 @@ export function Scanner({k,online,sample,mixed,initialFace,idea,close,apply}:{k:
  g.drawImage(img,0,0,w,h)
  const p=g.getImageData(0,0,w,h),small=canvas(Math.max(1,Math.round(1000*w/Math.max(w,h))),Math.max(1,Math.round(1000*h/Math.max(w,h))))
  small.getContext('2d')!.drawImage(c,0,0,small.width,small.height)
- const meta=layout(p,foreground(p))
- found(meta);multi(meta.paired)
+ const meta=discover(p)
+ if(file&&meta.kind==='single'){
+ meta.present=k.mode===1?[false,false,true,false]:[true,false,false,false]
+ meta.shorts=k.mode===1
+ meta.boxes=Array.from({length:4},()=>[0,0,1000,1000])
+ }
+ found(meta);multi(meta.paired||!!file)
  load({p,src:small.toDataURL(),title:file?.name.replace(/\.[^.]+$/,'')||(personal?'Mi uniforme':'Tucán tropical'),reduced:ratio<1,demo:!file&&!personal})
  set(detect(p));preview(undefined);level(77);focus('');mark([]);rect(undefined);write('');rename('')
  }catch(e){say(fail(e))}finally{work(false);if(file&&url)URL.revokeObjectURL(url)}
@@ -119,16 +124,16 @@ export function Scanner({k,online,sample,mixed,initialFace,idea,close,apply}:{k:
  const ppi=bounds?Math.floor(Math.min(bounds.w*25.4/530,bounds.h*25.4/715)):0
  const ready=result&&!waiting&&!busy
  if(pieces)return <PieceFiles files={files} change={change} close={close} back={()=>{setPieces(false);load(undefined);multi(false)}} done={(s,meta)=>{setPieces(false);load(s);found(meta);multi(true)}}/>
- if(paired&&info&&source)return <KitImport source={source} info={info} close={close} single={()=>multi(false)} another={()=>{if(source.present){setPieces(true);return}multi(false);load(undefined);set(undefined)}} apply={(k,three,taller)=>apply(k,three?0:2,taller,three)}/>
+ if(paired&&info&&source)return <KitImport initialLong={k.long} initialPants={k.mode===1} source={source} info={info} close={close} single={()=>multi(false)} another={()=>{if(source.present){setPieces(true);return}multi(false);load(undefined);set(undefined)}} apply={(k,three,taller)=>apply(k,three?0:2,taller,three)}/>
  return <div className="veil scan-veil"><div role="dialog" aria-label="Importar uniforme" className="pop scan">
- <div className="row"><div><h2>Importar uniforme</h2><p>Una imagen con una cara, ambas vistas o el conjunto</p></div><div className="space"/><button title="Cerrar" onClick={close}><X/></button></div>
+ <div className="row"><div><h2>Importar uniforme</h2><p>Una lámina con varias vistas o archivos separados por cara</p></div><div className="space"/><button title="Cerrar" onClick={close}><X/></button></div>
  <input ref={input} hidden type="file" accept={accepted.join(',')} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void open(f)}}/>
  {!source?<><button className="scan-drop" disabled={busy} onClick={()=>input.current?.click()} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!busy&&e.dataTransfer.files[0])void open(e.dataTransfer.files[0])}}>
- <Upload size={30}/><b>{busy?'Leyendo imagen…':'Subir mi uniforme'}</b><span>PNG, JPG o WebP · Máx. 25 MB</span></button>
- <button className="primary" disabled={busy} onClick={()=>setPieces(true)}><Layers size={17}/>Subir por piezas · Hasta 4 archivos</button>
+ <Upload size={30}/><b>{busy?'Leyendo imagen…':'Subir una imagen o lámina'}</b><span>PNG, JPG o WebP · Máx. 25 MB</span></button>
+ <button className="primary" disabled={busy} onClick={()=>setPieces(true)}><Layers size={17}/>Subir por caras · Hasta 4 archivos</button>
  <button className="scan-sample" disabled={busy} onClick={mix}><span style={{width:48,height:48,borderRadius:10,background:'repeating-linear-gradient(135deg,#21164d 0 7px,#2ce0d0 7px 11px)'}}/><span>Probar patrones combinados<small>Una tinta, varios dibujos editables</small></span><div className="space"/><Layers/></button>
  <button className="scan-sample" disabled={busy} onClick={()=>open()}><img src="./tucan.png" alt=""/><span>Probar con el tucán<small>Separa una imagen creada en ChatGPT</small></span><div className="space"/><Layers/></button>
- <p>Usa fondo liso, frente a la izquierda y espalda a la derecha. Si hay pantalonetas, colócalas debajo. Detectamos las piezas en tu dispositivo.</p>
+ <p>Buscamos el frente, la espalda y las pantalonetas. Puedes corregir los recortes y revisar los paneles completos antes de continuar.</p>
  <button className="scan-soft" onClick={async()=>{try{await navigator.clipboard.writeText(task);copy(true)}catch{reveal(true)}}}>{copied?<Check/>:<Copy/>}{copied?'Prompt copiado para ChatGPT':'Copiar prompt para crear en ChatGPT'}</button>
  {paste&&<textarea readOnly onFocus={e=>e.currentTarget.select()} value={task}/>}</>:s&&<>
  <div className="scan-actions"><button disabled={busy} onClick={()=>input.current?.click()}><Upload size={16}/>Otra imagen</button>
