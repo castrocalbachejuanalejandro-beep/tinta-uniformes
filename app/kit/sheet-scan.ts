@@ -6,7 +6,7 @@ import {slicePanel,delta,toHex,colorAt,type Panel} from './sheet-layout'
 import {lettering} from './lettering'
 import type {Pixels,Box} from './recognition'
 
-type Ink={label:string,ink:string,transcript?:string,group:string}
+type Ink={repair?:boolean,label:string,ink:string,transcript?:string,group:string}
 type Piece=Ink&Pixels&{x:number,y:number,w:number,h:number,slot:number}
 export type Selection={box:Box,label:string,slot:number,all?:boolean,text?:string,auto?:boolean}
 const peak=(a:number[])=>Math.max(...a)-Math.min(...a)
@@ -155,7 +155,12 @@ function mapPiece(p:Panel,slot:number,target:Pixels,edges:number[][],labels:Uint
  const [l,t]=bounds[id],k=4*((Math.floor(j/size)-t)*piece.width+j%size-l)
  piece.data.set(p.data.subarray(4*i,4*i+4),k)
  }
- return pieces.filter((v):v is NonNullable<typeof v>=>!!v)
+ const result:Piece[]=pieces.filter((v):v is NonNullable<typeof v>=>!!v)
+ if(extend&&result.some(v=>v.repair)){
+ const fill=repairText(p,labels,info,map,size,slot)
+ if(fill)result.unshift(fill)
+ }
+ return result
 }
 export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[],long=false,sensitivity=30,selections:Selection[]=[],present?:boolean[],original?:number[][],patterns=true,extend=false,scene?:Scene){
  const kit=blank(),parts:Piece[]=[],forms=templates.map(form),family:number[][]=[]
@@ -241,11 +246,11 @@ export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[
  const [l,t,r,b]=z.box.map((v,i)=>Math.round(v*(i%2?p.height:p.width)/1000)-(i%2?a.y:a.x))
  if(z.text){
  const matched=words.findIndex(word=>word.indices.filter(v=>v%w>=l&&v%w<r&&Math.floor(v/w)>=t&&Math.floor(v/w)<b).length>word.indices.length*.64)
- if(matched!==-1){
+ if(matched!==-1&&!z.all){
  inks[matched+2].transcript=z.text;inks[matched+2].label=z.label+' · '+z.text;continue
  }
  }
- const id=inks.push({label:z.label,group:'',ink:'#ffffff',transcript:z.text})-1
+ const id=inks.push({label:z.label,group:'',ink:'#ffffff',transcript:z.text,repair:!!z.all&&!!z.text&&/^(dorsal|nombre|número|numero|jugador)\b/i.test(z.label)})-1
  for(let y=Math.max(0,t);y<Math.min(h,b);y++)for(let x=Math.max(0,l);x<Math.min(w,r);x++){
  const i=y*w+x
  if(inside[i]&&(z.all||labels[i]>1)&&(!z.auto||z.all||labels[i]>words.length+1))labels[i]=id
@@ -313,4 +318,45 @@ export function finishSheet(result:ReturnType<typeof scanSheet>,images:string[],
  }))
  if(k.layers.length>48)throw Error('Hay demasiadas zonas. Agrupa varias tintas antes de continuar.')
  return k
+}
+
+// Rebuild a separate background underneath explicitly identified player
+// fields. Synthesize the cloth from nearby colours along the grain, without
+// picking up another field, a crest or high-contrast lettering.
+function repairText(a:Panel,ids:Uint8Array,inks:Ink[],map:Int32Array,n:number,slot:number):Piece|undefined{
+ const {width:w,height:h,inside,data}=a
+ const chosen=inks.map(i=>!!i.repair),allowed=inks.map((v,i)=>!i||!v.transcript&&!!v.group)
+ const base=[1,3,5].map(i=>parseInt(inks[0].ink.slice(i,i+2),16))
+ const repair=new Uint8ClampedArray(n*n*4)
+ const up=new Int32Array(w*h),down=new Int32Array(w*h)
+ const valid=(i:number)=>{
+ if(!inside[i]||!allowed[ids[i]])return false
+ const j=i*4,r=data[j],g=data[j+1],b=data[j+2]
+ return Math.max(r,g,b)-Math.min(r,g,b)>40||Math.abs(r+g+b-base[0]-base[1]-base[2])<174
+ }
+ for(let i=0;i<w*h;i++){
+ up[i]=valid(i)?i+1:i>=w?up[i-w]:0
+ const j=w*h-1-i
+ down[j]=valid(j)?j+1:j<w*(h-1)?down[j+w]:0
+ }
+ let hits=0
+ for(let j=0;j<map.length;j++){
+ const i=map[j]-1
+ if(i<0||!chosen[ids[i]])continue
+ const y=Math.floor(i/w),x=i%w
+ const phase=Math.sin(Math.floor(x/4)*78.1+Math.floor(y/6)*34.7)*141.7
+ const jx=clamp(x+Math.round(Math.sin(phase)*w*.006),0,w-1)
+ const offset=Math.round(h*(.008+.027*Math.abs(Math.cos(phase))))
+ const a0=up[i],b0=down[i],distance=b0&&a0?(i+1-a0)/(b0-a0):b0?1:0
+ const top=a0?up[Math.max(0,Math.floor((a0-1)/w)-offset)*w+jx]-1:-1
+ const bottom=b0?down[Math.min(h-1,Math.floor((b0-1)/w)+offset)*w+jx]-1:-1
+ const t=clamp(distance+.21*Math.sin(phase*17),0,1)
+ for(let c=0;c<3;c++){
+ const ra=top<0?base[c]:data[4*top+c],rb=bottom<0?base[c]:data[4*bottom+c]
+ repair[4*j+c]=ra*(1-t)+rb*t
+ }
+ repair[4*j+3]=255;hits++
+ }
+ if(!hits)return
+ return {label:'Fondo bajo los datos',ink:inks[0].ink,group:'texture',x:500,y:500,w:1000,h:1000,width:n,height:n,slot,data:repair}
 }
