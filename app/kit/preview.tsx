@@ -30,7 +30,7 @@ export function Flat({k,face,zoom,sel,choose,patch}:Props){
  })}
  </div>{/* each face is a complete printable preview */}</div>
 }
-export function Three({k,face,zoom,spin,c,stop,fail,revision}:{revision:number,k:Kit,face:number,zoom:number,spin:boolean,c:RefObject<HTMLCanvasElement|null>,stop:()=>void,fail:()=>void}){
+export function Three({k,face,zoom,spin,c,stop,fail,revision,pan=false}:{pan?:boolean,revision:number,k:Kit,face:number,zoom:number,spin:boolean,c:RefObject<HTMLCanvasElement|null>,stop:()=>void,fail:()=>void}){
  const engine=useRef<ReturnType<typeof viewer>|null>(null),point=useRef<number[]|null>(null)
  const [ready,set]=useState(false),[updating,draw]=useState(true)
  useEffect(()=>{let alive=true
@@ -44,5 +44,5 @@ export function Three({k,face,zoom,spin,c,stop,fail,revision}:{revision:number,k
  useEffect(()=>engine.current?.face(!!face),[ready,face,revision])
  useEffect(()=>engine.current?.toggle(spin),[ready,spin])
  useEffect(()=>engine.current?.magnify(zoom),[ready,zoom])
- return <div className="ku-three"><canvas ref={c} aria-label="Modelo 3D giratorio" onPointerDown={e=>{stop();point.current=[e.clientX,e.clientY];e.currentTarget.setPointerCapture(e.pointerId)}} onPointerMove={e=>{if(point.current){engine.current?.turn(e.clientX-point.current[0],e.clientY-point.current[1]);point.current=[e.clientX,e.clientY]}}} onPointerUp={()=>point.current=null} onPointerCancel={()=>point.current=null}/>{updating&&<div className="ku-wait">Aplicando diseño…</div>}</div>
+ return <div className="ku-three"><canvas ref={c} aria-label="Modelo 3D giratorio" onPointerDown={e=>{stop();point.current=[e.clientX,e.clientY];e.currentTarget.setPointerCapture(e.pointerId)}} onPointerMove={e=>{if(point.current){if(pan||e.ctrlKey||e.shiftKey)engine.current?.pan(e.clientX-point.current[0],e.clientY-point.current[1]);else engine.current?.turn(e.clientX-point.current[0],e.clientY-point.current[1]);point.current=[e.clientX,e.clientY]}}} onPointerUp={()=>point.current=null} onPointerCancel={()=>point.current=null}/>{updating&&<div className="ku-wait">Aplicando diseño…</div>}</div>
 }

@@ -1,3 +1,4 @@
+import {Zoom} from './zoom'
 import {floorMask} from './poster'
 import {continueArt,adaptViews,type Scene} from './completion'
 import {useState,useEffect,useRef,type PointerEvent} from 'react'
@@ -39,6 +40,7 @@ export function KitImport({initialLong=false,initialPants=false,source,info,clos
  const [k,preview]=useState<Kit>(),[busy,work]=useState(true),[error,say]=useState(''),[active,pick]=useState(initial==='shorts'||initial==='leg'||source.present&&!source.present[0]&&!source.present[1]?2:0),[solo,focus]=useState('')
  const [zones,mark]=useState<Selection[]>([]),[draft,draw]=useState<Box>(),[name,label]=useState(''),[all,include]=useState(false)
  const [mirror,flag]=useState(false)
+ const [clean,clearData]=useState(true),[detail,zoom]=useState<number>()
  const [patterns,distinguish]=useState(true)
  const [tones,setTones]=useState(30),[bg,setBg]=useState(32)
  const start=useRef<number[]|undefined>(undefined),front=useRef<HTMLCanvasElement>(null),back=useRef<HTMLCanvasElement>(null)
@@ -56,7 +58,7 @@ export function KitImport({initialLong=false,initialPants=false,source,info,clos
  if(!live)return
  const scene=ai||(format==='poster'&&info.textured?{poster:true,views:boxes.map((box,slot)=>({slot,box})).filter(v=>present?.[v.slot])}:undefined)
  const mask=(info.textured?floorMask(p,bg):undefined)||viewMask(p,info.stop,bg)
- const r=scanSheet(p,mask,boxes.slice(0,shorts?4:2),shapes,long,tones,zones,present,original,patterns,extend,scene)
+ const r=scanSheet(p,mask,boxes.slice(0,shorts?4:2),shapes,long,tones,zones,present,original,patterns,extend,scene,clean)
  const next=finishSheet(r,r.parts.map(png),title)
  if(present){
  if(match)missingView(next,ai?.fills?.some(v=>v.slot<2&&!present[v.slot])?[true,true,!!present[2],!!present[3]]:present)
@@ -67,7 +69,7 @@ export function KitImport({initialLong=false,initialPants=false,source,info,clos
  finally{if(live)work(false)}
  },120)
  return ()=>{clearTimeout(id);live=false}
- },[boxes,shorts,long,zones,bg,tones,patterns,extend,match,present,original,format,ai])
+ },[boxes,shorts,long,zones,bg,tones,patterns,extend,match,present,original,format,ai,clean])
  useEffect(()=>{
  if(!k)return
  let live=true
@@ -152,18 +154,18 @@ export function KitImport({initialLong=false,initialPants=false,source,info,clos
  <div className="sheet-slots">{visible.map((_,i)=>present&&!present[i]?null:<button key={i} style={{color:colors[i]}} className={i===active?'picked':''} onClick={()=>pick(i)}>{i+1} · {names[i]}</button>)}</div>
  </div>
  <div><div className="row"><b>{busy?'Reconociendo piezas…':solo?'Grupo aislado':'Resultado en el molde'}</b><div className="space"/><span>{k?.layers.length||0} capas</span></div>
- <div className="sheet-preview">{[front,back].map((ref,i)=><div key={i}><canvas ref={ref} aria-label={i?'Espalda del uniforme':'Frente del uniforme'}/><span>{i?'Espalda':'Frente'}</span></div>)}</div>
+ {detail!==undefined&&k&&<Zoom k={k} initial={detail} close={()=>zoom(undefined)}/>}<div className="sheet-preview">{[front,back].map((ref,i)=><div key={i}><canvas ref={ref} role="button" tabIndex={0} onClick={()=>zoom(i?-2:-1)} onKeyDown={e=>{if(e.key==='Enter')zoom(i?-2:-1)}} aria-label={i?'Espalda del uniforme':'Frente del uniforme'}/><span>{i?'Espalda':'Frente'}</span></div>)}</div>
  {!cards&&<><p>Elige una tinta o un texto para verlo por separado.</p>
  <div className="sheet-swatches"><button className={solo?'':'on'} onClick={()=>focus('')}>Todo</button>
  {groups.map(([id,l])=><button key={id} className={solo===id?'on':''} onClick={()=>focus(solo===id?'':id)}><i style={{background:l.color}}/>{l.transcript||l.label}</button>)}</div></>}
  </div></div>
  <details className="scan-proof" onToggle={e=>display(e.currentTarget.open)}><summary>Ver paneles rectangulares · 65 × 80 cm</summary>{panels&&k&&!busy&&<ScanPanels k={k}/>}<p>Así quedará el arte sin los datos de jugador reconocidos. Revisa contornos, mangas y uniones antes de confirmar.</p></details>
- <p>{cards?'Elige una pieza y dibuja un nuevo marco si hace falta incluir más arte.':'Elige una vista y arrastra sobre el original para corregir el recorte o separar un motivo.'}</p>
+ <p>{cards?'Elige una pieza y dibuja un nuevo marco si hace falta incluir más arte.':'Elige una vista y arrastra sobre el original para ajustar el recorte, separar un motivo o quitar un nombre o dorsal.'}</p>
  {draft&&<div className="scan-actions"><button onClick={()=>{if(ai)setScene({...ai,views:ai.views.map(v=>v.slot===active?{slot:active,box:draft}:v)})
  crop(boxes.map((v,i)=>active===i?draft:v));draw(undefined)}}>Ajustar marco {active+1}</button>
  {!cards&&<><input aria-label="Nombre del motivo" placeholder="Escudo, marca…" maxLength={35} value={name} onChange={e=>label(e.target.value)}/>
  <label><input type="checkbox" checked={all} onChange={e=>include(e.target.checked)}/>Incluir fondo</label>
- <button disabled={zones.length>=8} onClick={()=>{mark([...zones,{slot:active,label:name.trim()||'Motivo '+(zones.length+1),box:draft,all}]);label('');draw(undefined)}}>Separar motivo</button></>}
+ <button disabled={zones.length>=8} onClick={()=>{mark([...zones,{slot:active,label:name.trim()||'Motivo '+(zones.length+1),box:draft,all}]);label('');draw(undefined)}}>Separar motivo</button><button disabled={zones.length>=8} onClick={()=>{mark([...zones,{slot:active,label:'Quitar dato '+(zones.length+1),box:draft,all:true,erase:true}]);draw(undefined)}}>Quitar nombre o número</button></>}
  <button onClick={()=>draw(undefined)}>Cancelar</button></div>}
  {!!zones.length&&<div className="scan-actions">{zones.map((z,i)=><button key={i} onClick={()=>mark(zones.filter(a=>z!==a))}>{z.label}<X size={14}/></button>)}</div>}
  {!cards&&<><DeepVision separate src={src} context={{slots,boxes:visible,present,asignados:!!source.present}} accept={r=>{
@@ -181,6 +183,7 @@ export function KitImport({initialLong=false,initialPants=false,source,info,clos
  }}/>
  <details><summary>Contraste, grupos de color y recortes</summary><div className="scan-adjust">
  <label>Fondo exterior<input type="range" min={6} max={110} value={bg} onChange={e=>setBg(+e.target.value)}/></label>
+ <label><input type="checkbox" checked={clean} onChange={e=>clearData(e.target.checked)}/>Retirar nombres y dorsales detectados</label>
  <label><input type="checkbox" checked={patterns} onChange={e=>distinguish(e.target.checked)}/>Separar patrones de la misma tinta</label>
  <label>Agrupar tonos<input type="range" min={14} max={70} value={tones} onChange={e=>setTones(+e.target.value)}/></label>
  <button onClick={()=>{arrange(initial);expand(true);propose(true);mark([]);draw(undefined);distinguish(true);setBg(32);setTones(30)}}><Undo2 size={15}/>Restaurar</button></div></details></>}

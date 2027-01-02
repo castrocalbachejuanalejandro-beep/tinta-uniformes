@@ -1,5 +1,5 @@
 import {layer,modes,type Kit,type Layer} from './model'
-export type Member={gender?:string,size:string,shorts:string,name:string,number:string}
+export type Member={mode?:number,gender?:string,size:string,shorts:string,name:string,number:string}
 export type Team={people:Member[],sponsor:string,logo?:Layer,brand?:Layer,ink:string,at:number}
 export const member=(size='M'):Member=>({size,shorts:size,name:'',number:'',gender:''})
 export function teamFor(k:Kit):Team{
@@ -13,7 +13,7 @@ export function resize(team:Team,total:number):Team{
 }
 export function roster(k:Kit,t:Team){
  return [k.title,modes[k.mode]+' · '+t.people.length+' unidades',...t.people.map((p,i)=>
- [String(i+1)+'.',k.mode===1?'':('Camiseta '+p.size),k.mode===0?'':('Pantaloneta '+p.shorts),p.gender,p.name.trim()||'Sin nombre',p.number?'N.º '+p.number:'Sin número'].filter(Boolean).join(' · ')),
+ [String(i+1)+'.',(p.mode??k.mode)===1?'':((k.neck===2?'Camisa ':'Camiseta ')+p.size),(p.mode??k.mode)===0?'':('Pantaloneta '+p.shorts),p.gender,p.name.trim()||'Sin nombre',p.number?'N.º '+p.number:'Sin número'].filter(Boolean).join(' · ')),
  'Patrocinador · '+(t.sponsor.trim()||'Sin texto')+(t.brand?' · Imagen adjunta al proyecto':''),'Logo del equipo · '+(t.logo?'Añadido':'Sin logo nuevo')].join('\n')
 }
 function contrast(hex:string){
@@ -21,7 +21,9 @@ function contrast(hex:string){
  return r*.2126+g*.7152+b*.0722>.21?'#102346':'#ffffff'
 }
 export function personalize(k:Kit,t:Team,i:number):Kit{
- const p=t.people[i],leg=k.mode===1
+ const p=t.people[i]
+ if(k.mode===2&&p.mode!==undefined)k={...k,mode:p.mode}
+ const leg=k.mode===1
  const ink=t.ink||contrast(leg?k.legR:k.front.a)
  const back=contrast(k.back.a),pant=contrast(k.legL)
  const sponsor=!!(t.sponsor.trim()||t.brand)
@@ -44,4 +46,14 @@ export function personalize(k:Kit,t:Team,i:number):Kit{
  if(original)Object.assign(l,{x:original.x,y:original.y,angle:original.angle,face:original.face,alpha:original.alpha,...(l.src===original.src?{w:original.w,h:original.h}:{})})
  }
  return {...k,layers,...(leg?{}:{player:field(k.player,p.name,1),number:field(k.number,p.number,1)}),...(k.mode===0?{}:{legNumber:field(k.legNumber,p.number,numberLeg),legName:field(k.legName,leg||k.legName.value?p.name:'',0)})}
+}
+export function orderKit(k:Kit,t:Team){
+ if(k.mode!==2)return k
+ const modes=new Set(t.people.map(p=>p.mode??2))
+ const mode=modes.size===1?t.people[0].mode??2:2
+ return mode===2?k:{...k,mode,layers:k.layers.filter(l=>l.part===mode)}
+}
+export function counts(k:Kit,t:Team){
+ const total=(m:number)=>t.people.filter(p=>(k.mode===2?p.mode??2:k.mode)===m).length
+ return [k.neck===2?'camisa':'camiseta','pantaloneta','uniforme completo'].map((s,m)=>total(m)?total(m)+' × '+s:'').filter(Boolean).join(' · ')
 }

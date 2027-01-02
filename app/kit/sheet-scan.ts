@@ -1,3 +1,4 @@
+import {fields,register} from './registration'
 import {palette as accentOf,outlineMask,seamArt,projectLegs,projectPhoto,type Scene,type View} from './completion'
 import {extendCloth,unwrapSleeves} from './extend'
 import {partition,familyTitle,attachEdges} from './pattern-analysis'
@@ -6,9 +7,9 @@ import {slicePanel,delta,toHex,colorAt,type Panel} from './sheet-layout'
 import {lettering} from './lettering'
 import type {Pixels,Box} from './recognition'
 
-type Ink={repair?:boolean,label:string,ink:string,transcript?:string,group:string}
+type Ink={erase?:boolean,repair?:boolean,label:string,ink:string,transcript?:string,group:string}
 type Piece=Ink&Pixels&{x:number,y:number,w:number,h:number,slot:number}
-export type Selection={box:Box,label:string,slot:number,all?:boolean,text?:string,auto?:boolean}
+export type Selection={erase?:boolean,box:Box,label:string,slot:number,all?:boolean,text?:string,auto?:boolean}
 const peak=(a:number[])=>Math.max(...a)-Math.min(...a)
 // Antialiasing creates several shades between each printed ink and the fabric.
 // Project them onto the same color ramp before looking for additional families.
@@ -46,7 +47,7 @@ function cutRows(width:number,height:number,at:(i:number)=>boolean){
 function form(p:Pixels){
  return cutRows(p.width,p.height,i=>p.data[4*i+3]>110)
 }
-function mapPiece(p:Panel,slot:number,target:Pixels,edges:number[][],labels:Uint8Array,info:Ink[],original?:number[],extend=false,long=false,sourcePhoto?:Pixels,view?:View){
+function mapPiece(p:Panel,slot:number,target:Pixels,edges:number[][],labels:Uint8Array,info:Ink[],original?:number[],extend=false,long=false,sourcePhoto?:Pixels,view?:View,curves?:Layer[],accent?:string){
  const {width:w,height:h}=p,leg=slot>=2
  const source=cutRows(w,h,i=>p.inside[i]===1)
  const sourceCenter=leg?w/2:(source[Math.floor(h*.67)][2]+source[Math.floor(h*.67)][3])/2
@@ -138,6 +139,7 @@ function mapPiece(p:Panel,slot:number,target:Pixels,edges:number[][],labels:Uint
  const t=info[labels[i]]
  return !!t.transcript||!!labels[i]&&!t.group&&t.label!=='Detalles'
  })
+ if(extend&&view&&curves&&accent)curves.push(...register(map,size,p,slot,accent,i=>!!info[labels[i]].transcript))
  for(let j=0;j<map.length;j++)if(map[j]){
  const id=labels[map[j]-1]
  if(!id){map[j]=0;continue}
@@ -156,16 +158,16 @@ function mapPiece(p:Panel,slot:number,target:Pixels,edges:number[][],labels:Uint
  piece.data.set(p.data.subarray(4*i,4*i+4),k)
  }
  const result:Piece[]=pieces.filter((v):v is NonNullable<typeof v>=>!!v)
- if(extend&&result.some(v=>v.repair)){
+ if(result.some(v=>v.repair)){
  const fill=repairText(p,labels,info,map,size,slot)
  if(fill)result.unshift(fill)
  }
- return result
+ return result.filter(v=>!v.erase)
 }
-export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[],long=false,sensitivity=30,selections:Selection[]=[],present?:boolean[],original?:number[][],patterns=true,extend=false,scene?:Scene){
+export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[],long=false,sensitivity=30,selections:Selection[]=[],present?:boolean[],original?:number[][],patterns=true,extend=false,scene?:Scene,clean=true){
  const kit=blank(),parts:Piece[]=[],forms=templates.map(form),family:number[][]=[]
  kit.mode=boxes.length===4&&(!present||present[2]||present[3])?(present&&!present[0]&&!present[1]?1:2):0;kit.long=long
- const bases:string[]=[]
+ const bases:string[]=[],curves:Layer[]=[]
  let seam:ReturnType<typeof seamArt>
  let mirrored=false
  for(const [slot,box] of boxes.entries()){
@@ -209,7 +211,7 @@ export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[
  let extras=0
  for(let i=0;i<labels.length;i++)if(inside[i]&&!labels[i]){
  const color=colorAt(a,i),diff=delta(color,base)
- if(diff<sensitivity){if(diff>=Math.max(12,sensitivity*.43))labels[i]=1;continue}
+ if(diff<sensitivity){if(extend&&scene?.poster||diff>=Math.max(12,sensitivity*.43))labels[i]=1;continue}
  let best=Infinity,id=0
  for(let j=0;j<palette.length;j++){
  const d=delta(color,palette[j]);if(d<best){id=ids[j];best=d}
@@ -242,7 +244,9 @@ export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[
  }
  }
  }
- for(const z of selections.filter(z=>z.slot===slot)){
+ const planned=selections.filter(z=>z.slot===slot)
+ const found=clean&&!planned.some(z=>z.all&&z.text)&&!words.length?fields(a,p,slot,base):[]
+ for(const z of [...found,...planned]){
  const [l,t,r,b]=z.box.map((v,i)=>Math.round(v*(i%2?p.height:p.width)/1000)-(i%2?a.y:a.x))
  if(z.text){
  const matched=words.findIndex(word=>word.indices.filter(v=>v%w>=l&&v%w<r&&Math.floor(v/w)>=t&&Math.floor(v/w)<b).length>word.indices.length*.64)
@@ -250,7 +254,7 @@ export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[
  inks[matched+2].transcript=z.text;inks[matched+2].label=z.label+' · '+z.text;continue
  }
  }
- const id=inks.push({label:z.label,group:'',ink:'#ffffff',transcript:z.text,repair:!!z.all&&!!z.text&&/^(dorsal|nombre|número|numero|jugador)\b/i.test(z.label)})-1
+ const id=inks.push({label:z.label,group:'',ink:'#ffffff',erase:z.erase,transcript:z.erase?' ':z.text,repair:z.erase||!!z.all&&!!z.text&&/^(dorsal|nombre|número|numero|jugador)\b/i.test(z.label)})-1
  for(let y=Math.max(0,t);y<Math.min(h,b);y++)for(let x=Math.max(0,l);x<Math.min(w,r);x++){
  const i=y*w+x
  if(inside[i]&&(z.all||labels[i]>1)&&(!z.auto||z.all||labels[i]>words.length+1))labels[i]=id
@@ -300,7 +304,7 @@ export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[
  const ink=inks[labels[i]]
  return !!ink.transcript||!!labels[i]&&!ink.group&&ink.label!=='Detalles'
  })
- const layers=mapPiece(a,slot,templates[+leg],forms[+leg],labels,inks,original?.[slot],extend,long,p,scene?.poster||view?.axis?.length||view?.cut?.length?view:undefined)
+ const layers=mapPiece(a,slot,templates[+leg],forms[+leg],labels,inks,original?.[slot],extend,long,p,scene?.poster||view?.axis?.length||view?.cut?.length?view:undefined,curves,leg?kit.pants.b:slot?kit.back.b:kit.front.b)
  // Put all text and manually selected artwork on top for easier editing.
  parts.push(...layers.filter(v=>!v.transcript),...layers.filter(v=>v.transcript))
  }
@@ -308,7 +312,7 @@ export function scanSheet(p:Pixels,mask:Uint8Array,boxes:Box[],templates:Pixels[
  if(!present[0])kit.front={...kit.back}
  if(!present[1])kit.back={...kit.front}
  }
- return {kit,parts,bases,mirrored,extend,seam}
+ return {kit,parts,curves,bases,mirrored,extend,seam}
 }
 export function finishSheet(result:ReturnType<typeof scanSheet>,images:string[],title:string){
  const k:Kit={...result.kit,title:title.slice(0,48)}
@@ -316,6 +320,7 @@ export function finishSheet(result:ReturnType<typeof scanSheet>,images:string[],
  ...layer('image',v.label,+(v.slot>=2),v.slot%2),id:(result.extend?'scan-rect-':'scan-kit-')+crypto.randomUUID(),zone:'all',src:images[i],
  color:v.ink,nativeInk:v.ink,group:v.group,transcript:v.transcript||'',x:v.x,y:v.y,w:v.w,h:v.h,locked:v.group==='texture'
  }))
+ k.layers.push(...result.curves.slice(0,Math.max(0,45-k.layers.length)))
  if(k.layers.length>48)throw Error('Hay demasiadas zonas. Agrupa varias tintas antes de continuar.')
  return k
 }
@@ -329,6 +334,7 @@ function repairText(a:Panel,ids:Uint8Array,inks:Ink[],map:Int32Array,n:number,sl
  const base=[1,3,5].map(i=>parseInt(inks[0].ink.slice(i,i+2),16))
  const repair=new Uint8ClampedArray(n*n*4)
  const up=new Int32Array(w*h),down=new Int32Array(w*h)
+ const left=new Int32Array(w*h),right=new Int32Array(w*h)
  const valid=(i:number)=>{
  if(!inside[i]||!allowed[ids[i]])return false
  const j=i*4,r=data[j],g=data[j+1],b=data[j+2]
@@ -338,23 +344,47 @@ function repairText(a:Panel,ids:Uint8Array,inks:Ink[],map:Int32Array,n:number,sl
  up[i]=valid(i)?i+1:i>=w?up[i-w]:0
  const j=w*h-1-i
  down[j]=valid(j)?j+1:j<w*(h-1)?down[j+w]:0
+ left[i]=valid(i)?i+1:i%w?left[i-1]:0
+ right[j]=valid(j)?j+1:(j+1)%w?right[j+1]:0
  }
  let hits=0
  for(let j=0;j<map.length;j++){
  const i=map[j]-1
  if(i<0||!chosen[ids[i]])continue
  const y=Math.floor(i/w),x=i%w
- const phase=Math.sin(Math.floor(x/4)*78.1+Math.floor(y/6)*34.7)*141.7
- const jx=clamp(x+Math.round(Math.sin(phase)*w*.006),0,w-1)
- const offset=Math.round(h*(.008+.027*Math.abs(Math.cos(phase))))
- const a0=up[i],b0=down[i],distance=b0&&a0?(i+1-a0)/(b0-a0):b0?1:0
- const top=a0?up[Math.max(0,Math.floor((a0-1)/w)-offset)*w+jx]-1:-1
- const bottom=b0?down[Math.min(h-1,Math.floor((b0-1)/w)+offset)*w+jx]-1:-1
- const t=clamp(distance+.21*Math.sin(phase*17),0,1)
+ const sum=[0,0,0]
+ let weight=0
+ // Interpolate neighbouring columns with a soft grain. Adjacent fields
+ // share the same clean sampling mask, so digits cannot bleed into a name.
+ const radius=Math.max(2,Math.round(w*.018))
+ for(let dx=-radius;dx<=radius;dx++){
+ const u=clamp(x+dx,0,w-1),at=y*w+u
+ const A=up[at]-1,B=down[at]-1
+ const t=A>=0&&B>A?(at-A)/(B-A):B>=0?1:0
+ const gain=(radius+1-Math.abs(dx))*(chosen[ids[at]]?1:.35)
+ weight+=gain
  for(let c=0;c<3;c++){
- const ra=top<0?base[c]:data[4*top+c],rb=bottom<0?base[c]:data[4*bottom+c]
- repair[4*j+c]=ra*(1-t)+rb*t
+ const start=A<0?base[c]:data[4*A+c],end=B<0?base[c]:data[4*B+c]
+ sum[c]+=gain*(start*(1-t)+end*t)
  }
+ }
+ // Blend the four valid margins in source coordinates. Reflect short
+ // runs of real textile into the edge before fading into the grain model.
+ const grain=2.1*Math.sin(17*x+Math.sin(49*y)*8)
+ const feather=Math.max(4,Math.min(w,h)*.074)
+ let total=1
+ for(let c=0;c<3;c++)sum[c]/=weight
+ for(const [index,step] of [[left[i]-1,-1],[right[i]-1,1],[up[i]-1,-w],[down[i]-1,w]]){
+ if(index<0)continue
+ const dist=Math.abs((index-i)/step)
+ if(dist>=feather)continue
+ const donor=index+step*Math.floor(dist*.7)
+ const sample=(Math.abs(step)>1||Math.floor(donor/w)===y)&&valid(donor)?donor:index
+ const gain=(feather-dist)**2/(dist*dist+feather)
+ for(let c=0;c<3;c++)sum[c]+=gain*data[4*sample+c]
+ total+=gain
+ }
+ for(let c=0;c<3;c++)repair[4*j+c]=sum[c]/total+grain
  repair[4*j+3]=255;hits++
  }
  if(!hits)return

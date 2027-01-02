@@ -1,3 +1,7 @@
+import {faithful} from './faithful'
+import {OpenDetail} from './zoom'
+import {ScanPanels} from './scan-panels'
+import {rasterJob,packet} from './press-job'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {ArrowLeft,ArrowRight,ArrowUp,Check,ChevronRight,ImagePlus,ScanLine,RotateCcw,Sparkles,Upload,Box,Inbox,Pause,Play,X} from 'lucide-react'
 import {template,blank,restore,type Kit,type Layer} from './model'
@@ -9,7 +13,7 @@ import {calicanto,fullCalicanto} from './calicanto'
 import {brief,directions,localIdea,review} from './ideas'
 import {splitNames,baseArt,productOf,description,codeOf} from './request-data'
 
-import {teamFor,resize,personalize,type Team} from './order'
+import {counts,orderKit,teamFor,resize,personalize,type Team} from './order'
 import {useDeep,deepDesign,deepCritique} from './deep'
 import {readFile} from './io'
 import {reopen} from './plates'
@@ -26,7 +30,7 @@ function Stage({k,label,model=false}:{k:Kit,label:string,model?:boolean}){
  <button aria-pressed={!three} onClick={()=>view(false)}>2D</button>
  <button aria-pressed={three} onClick={()=>{view(true);error(false)}}><Box size={16}/> 3D</button></div></div>
  <div className="display">{three?<Three k={k} face={0} zoom={1} spin={spin} revision={0} c={c} stop={()=>turn(false)} fail={()=>{error(true);view(false)}}/>:<Pair k={k}/>}</div>
- {three?<button className="orbit" onClick={()=>turn(!spin)}>{spin?<Pause size={15}/>:<Play size={15}/>}{spin?'Pausar giro':'Girar'} · Arrastra para mover</button>:failed?<small>Tu navegador no pudo abrir 3D. Mostramos ambas caras.</small>:<div className="sides"><span>Frente</span><span>Espalda</span></div>}
+ {!three&&<div className="sides"><span>Frente</span><span>Espalda</span></div>}<div className="buttons"><OpenDetail k={k} id={three?-3:-1} label={three?"Pantalla completa":"Ampliar"}/>{three?<button className="orbit" onClick={()=>turn(!spin)}>{spin?<Pause size={15}/>:<Play size={15}/>}{spin?'Pausar giro':'Girar'}</button>:failed?<small>Tu navegador no pudo abrir 3D. Mostramos ambas caras.</small>:null}</div>
  </aside>
 }
 function Product({k,change}:{k:Kit,change:(v:Kit)=>void}){
@@ -49,11 +53,13 @@ function People({k,t,save,add}:{k:Kit,t:Team,save:(t:Team)=>void,add:(f:File,key
  <small>Ambos logos son opcionales. PNG, JPG o WebP, hasta 15 MB.</small>
  <div className="people">{t.people.map((p,i)=>{
  const patch=(v:object)=>save({...t,people:t.people.map((q,j)=>i===j?{...p,...v}:q)})
- return <section key={i}><b>{i+1}. {description(k)}</b>
- <div className="fields"><label>{k.mode===1?'Nombre':'Nombre en la espalda'}<input maxLength={32} placeholder="Ej. Rivera" value={p.name} onChange={e=>patch({name:e.target.value})}/></label><label>Número<input inputMode="numeric" pattern="[0-9]{0,3}" maxLength={3} placeholder="10" value={p.number} onChange={e=>patch({number:e.target.value})}/></label></div>
+ const which=k.mode===2?p.mode??2:k.mode
+ return <section key={i}><b>{i+1}. {description({...k,mode:which})}</b>
+ {k.mode===2&&<label>Prendas<select value={which} onChange={e=>patch({mode:+e.target.value})}><option value="2">{productOf(k)} con pantaloneta</option><option value="0">Solo {productOf(k).toLowerCase()}</option><option value="1">Solo pantaloneta</option></select></label>}
+ <div className="fields"><label>{which===1?'Nombre':'Nombre en la espalda'}<input maxLength={32} placeholder="Ej. Rivera" value={p.name} onChange={e=>patch({name:e.target.value})}/></label><label>Número<input inputMode="numeric" pattern="[0-9]{0,3}" maxLength={3} placeholder="10" value={p.number} onChange={e=>patch({number:e.target.value})}/></label></div>
  <div className="fields"><label>Género<select required value={p.gender||''} onChange={e=>patch({gender:e.target.value})}><option value="">Elegir</option><option>Femenino</option><option>Masculino</option></select></label>
- {k.mode!==1&&<label>Talla {productOf(k).toLowerCase()}<input required maxLength={12} pattern=".*\S.*" value={p.size} onChange={e=>patch({size:e.target.value})}/></label>}
- {k.mode!==0&&<label>Talla pantaloneta<input required maxLength={12} pattern=".*\S.*" value={p.shorts} onChange={e=>patch({shorts:e.target.value})}/></label>}</div>
+ {which!==1&&<label>Talla {productOf(k).toLowerCase()}<input required maxLength={12} pattern=".*\S.*" value={p.size} onChange={e=>patch({size:e.target.value})}/></label>}
+ {which!==0&&<label>Talla pantaloneta<input required maxLength={12} pattern=".*\S.*" value={p.shorts} onChange={e=>patch({shorts:e.target.value})}/></label>}</div>
  </section>
  })}</div>
  <small>Deja el nombre o número vacío si prefieres omitirlo.</small>
@@ -70,6 +76,16 @@ export function Flow(){
  const screen=useRef<HTMLDivElement>(null)
  const active=cards[at],k=active?.kit||start,chat=kind==='Chat',busy=!!job
  const base=useMemo(()=>baseArt(k),[k])
+ const filtered=orderKit(base,team)
+ const production=useMemo(()=>restore({...base,mode:filtered.mode,layers:base.layers.filter(l=>(!team.logo||l.id!=='crest')&&(filtered.mode===2||filtered.mode===l.part))}),[base,filtered.mode,!!team.logo])
+ const jobRef=useRef<Promise<Awaited<ReturnType<typeof rasterJob>>|null>|null>(null)
+ const labelRef=useRef('')
+ useEffect(()=>{
+ if(page!==1&&page!==2)return
+ const ctl=new AbortController()
+ jobRef.current=rasterJob(production,ctl.signal,s=>{labelRef.current=s}).catch(()=>null)
+ return ()=>{ctl.abort();jobRef.current=null}
+ },[production,page===1||page===2])
  const [sample,preview]=useState<Kit>(),[model,three]=useState(false),[started,begin]=useState(false)
  function imported(n:Kit,spin=false){three(spin);choose('Archivo');set([draft(splitNames(n))]);pick(0);show(false);error('')}
  useEffect(()=>{
@@ -130,16 +146,26 @@ export function Flow(){
  update(d,i);pick(i);type('');file('')
  await assess(d,i)
  }
- function next(){
+ async function next(){
+ if(active&&k.layers.some(l=>l.kind==='image'&&!l.hidden)){
+ wait('Comparando contornos con la imagen original…')
+ const next=await faithful(k)
+ if(next!==k)update({...active,kit:next})
+ }
  if(!started){save(teamFor(k));begin(true)}
+ else if(k.mode!==2)save({...team,people:team.people.map(p=>({...p,mode:undefined}))})
  go(1)
  }
  async function send(){
  if(!/^\d{7,16}$/.test(phone.replace(/\D/g,''))||client.trim().length<2)throw Error('Comprueba tu nombre y teléfono con indicativo.')
- const clean=team.logo?{...base,layers:base.layers.filter(l=>l.id!=='crest')}:base
- const body=JSON.stringify({client,phone,source:kind,kit:restore(clean),team,product:productOf(k)})
- if(new Blob([body]).size>48000000)throw Error('Reduce el tamaño de las imágenes. El pedido supera 48 MB.')
- const res=await fetch(endpoint,{credentials:'omit',method:'POST',headers:{'Content-Type':'application/json'},body})
+ const data=JSON.stringify({client,phone,source:kind,kit:restore({...base,layers:base.layers.filter(l=>!team.logo||l.id!=='crest')}),team,product:productOf(k)})
+ const timer=setInterval(()=>wait('Preparando imágenes · '+labelRef.current),500)
+ let parts
+ try{parts=await jobRef.current||await rasterJob(production,new AbortController().signal,s=>{labelRef.current=s})}
+ finally{clearInterval(timer)}
+ wait('Enviando solicitud y piezas al taller…')
+ const body=await packet(data,parts,team)
+ const res=await fetch(endpoint,{credentials:location.origin===new URL(endpoint,location.href).origin?'same-origin':'omit',method:'POST',body})
  const result:any=await res.json().catch(()=>null)
  if(!res.ok||!result?.id)throw Error(result?.error||'No pudimos enviar la solicitud. Revisa tu conexión.')
  done(codeOf(result.id));go(3)
@@ -165,7 +191,7 @@ export function Flow(){
  {!chat?<>{!active&&<p>Elige cómo está organizado tu archivo. Para separar prendas y completar los bordes, usa el escáner.</p>}
  <button className="option purple" onClick={()=>show(true)}><i><ScanLine/></i><span><strong>Importar uniforme</strong><small>Una lámina con varias vistas o una imagen por cara</small></span><ChevronRight/></button>
  <label className="option"><i><Upload/></i><span><strong>Subir arte o proyecto</strong><small>Estampado frontal, JSON o PDF de Tinta</small></span><input type="file" accept={accept+',.json,.pdf'} onChange={e=>{const f=e.target.files?.[0];if(f)void task('Leyendo diseño…',()=>upload(f));e.target.value=''}}/></label>
- {active&&<><p>Revisa las dos caras. Usa un original sin datos personales si están impresos en la imagen.</p>{select}</>}</>:<>
+ {active&&<><p>Revisa el diseño. Si quedan datos impresos, usa el escáner para marcarlos y quitarlos.</p>{select}</>}</>:<>
  {deep==='owner'?<label>Motor<select value={engine} onChange={e=>motor(e.target.value)}><option value="local">Motor local</option><option value="general">DeepSeek · General</option><option value="reasoning">DeepSeek · Razonamiento</option></select></label>:<small>Motor local · Crea con colores, formas y motivos disponibles.</small>}
  {online&&<small>Crear y revisar usa dos consultas de pago. Se envían tu descripción, la referencia adjunta y ambas caras.</small>}
  <div className="versions"><b>{cards.length} de 3</b>{cards.map((d,i)=><button key={i} aria-pressed={i===at} onClick={()=>{pick(i);tag(d.tags);type('');file('');error('')}}>Diseño {i+1}</button>)}</div>
@@ -189,15 +215,16 @@ export function Flow(){
  </>:page===1?<form onSubmit={e=>{e.preventDefault();void task('Preparando muestra…',async()=>{preview(personalize(base,team,0));go(2)})}}>
  <People k={k} t={team} save={save} add={(f,key)=>task('Preparando logo…',()=>mark(f,key))}/></form>
  :page===2?<form onSubmit={e=>{e.preventDefault();void task('Enviando solicitud…',send)}}>
- <h1>Revisa tu pedido</h1><p>{team.people.length} × {description(k)} · {team.sponsor||'Sin texto de patrocinio'}</p>
- <details><summary>Ver datos del equipo</summary>{team.people.map((p,i)=><p key={i}>{[i+1,p.name,p.number,p.gender,k.mode!==1&&productOf(k)+' '+p.size,k.mode!==0&&'Pantaloneta '+p.shorts].filter(Boolean).join(' · ')}</p>)}</details>
+ <h1>Revisa tu pedido</h1><p>{counts(k,team)} · {team.sponsor||'Sin texto de patrocinio'}</p>
+ <details><summary>Ver datos del equipo</summary>{team.people.map((p,i)=><p key={i}>{[i+1,p.name,p.number,p.gender,(p.mode??k.mode)!==1&&productOf(k)+' '+p.size,(p.mode??k.mode)!==0&&'Pantaloneta '+p.shorts].filter(Boolean).join(' · ')}</p>)}</details>
  <p>La muestra usa los datos de la primera persona. Enviaremos la lista completa al taller.</p>
  <label>Tu nombre<input required autoComplete="name" maxLength={80} value={client} onChange={e=>name(e.target.value)}/></label>
  <label>Teléfono<input required autoComplete="tel" type="tel" maxLength={26} placeholder="+57 300 000 0000" value={phone} onChange={e=>tel(e.target.value)}/></label>
  <button className="primary wide" type="submit">Enviar solicitud <ArrowRight size={17}/></button>
  <button className="quiet wide" onClick={reset} type="button"><RotateCcw size={15}/> Volver a empezar</button>
- </form>:<><Check size={38}/><h1>Solicitud recibida</h1><p>Tu referencia es <b>{sent}</b>. El taller ya tiene tu pedido y tus datos de contacto.</p><button className="primary" onClick={reset}>Crear otro pedido</button></>}
+ </form>:<><Check size={38}/><h1>Solicitud recibida</h1><p>Tu referencia es <b>{sent}</b>. El taller recibió el pedido y está preparando el PDF. Ya puedes salir.</p><button className="primary" onClick={reset}>Crear otro pedido</button></>}
  </fieldset>
+ {active&&page<3&&<details className="scan-proof"><summary>Ampliar paneles de impresión</summary><ScanPanels k={page?production:base}/></details>}
  {(err||job)&&<div role="alert" className={err?'warn':'progress'}>{err||job}</div>}
  </div>
  <Stage key={page>=2?'model':model?'scan':'flat'} k={page>=2&&sample?sample:active?k:demo} model={page>=2||model} label={page>=2?'Muestra · 1 de '+team.people.length:active?chat?'Diseño '+(at+1):description(k):'Ejemplo · Voltaje FC'}/>

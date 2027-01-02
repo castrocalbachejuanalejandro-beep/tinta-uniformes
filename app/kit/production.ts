@@ -119,7 +119,7 @@ export async function paint(g:G,p:Piece,k:Kit,assets:Assets,pass='all',index=-1)
  }
  g.restore()
  }
- if(trimPass){g.fillStyle=trim;g.fillRect(0,k.long?932:898,1000,110)}
+ if(trimPass&&!k.layers.some(l=>!l.hidden&&l.label==='Vivo · mangas')){g.fillStyle=trim;g.fillRect(0,k.long?932:898,1000,110)}
  return
  }
  if(leg){

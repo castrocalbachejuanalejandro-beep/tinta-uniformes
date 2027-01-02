@@ -1,3 +1,4 @@
+import {Zoom} from './zoom'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {prepare} from './master'
 import {masters,paint,type Piece} from './production'
@@ -20,7 +21,8 @@ function Card({k,p}:{k:Kit,p:Piece}){
  }).catch(()=>{if(live)error(true)})
  return ()=>{live=false;ctl.abort()}
  },[k,p.id])
- return <figure><canvas ref={c} aria-label={p.name} width={455} height={560}/><figcaption>{p.name}{err?' · Revisar imagen':''}</figcaption></figure>
+ const [expanded,open]=useState(false)
+ return <figure><div role="button" aria-label={'Ampliar '+p.name} tabIndex={0} onClick={()=>open(true)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' ')open(true)}}><canvas ref={c} aria-label={p.name} width={455} height={560}/></div>{expanded&&<Zoom k={k} initial={p.id} close={()=>open(false)}/>}<figcaption>{p.name}{err?' · Revisar imagen':''}</figcaption></figure>
 }
 export function ScanPanels({k}:{k:Kit}){
  const base=useMemo(()=>baseArt(splitNames(k)),[k])

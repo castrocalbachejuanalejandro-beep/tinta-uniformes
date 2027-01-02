@@ -1,8 +1,6 @@
 import {canvas} from '../design'
 import {fetchImage} from './draw'
 import {type PrintPDF,type PrintTile,cropFragment} from './pdf'
-import {inkPath} from './trace-ink'
-import {pathPDF} from './vector-print'
 import type {Team} from './order'
 
 // Separate A4 reference sheet. Never bake these marks onto the sublimation panels.
@@ -23,15 +21,9 @@ export async function identitySheet(pdf:PrintPDF,t:Team,signal:AbortSignal){
  const c=canvas(img.width,img.height),g=c.getContext('2d')!
  g.drawImage(img,0,0)
  const data=g.getImageData(0,0,c.width,c.height).data
- const ink=c.width*c.height<=4200000?inkPath(data,c.width,c.height,128,true):undefined
  const scale=Math.min(1930/c.width,1140/c.height),w=c.width*scale,h=c.height*scale,x=(2480-w)/2,top=y+260+(1140-h)/2
  const oc=pdf.group(title)
- if(ink){
- const rgb=[1,3,5].map(n=>(parseInt(ink.color.slice(n,n+2),16)/255).toFixed(6)).join(' ')
- const id=await pdf.form(rgb+' rg\n10 0 0 10 0 0 cm\n'+pathPDF(ink.d)+' f*\n')
- const sx=210*72/25.4/2480,sy=297*72/25.4/3508
- list.push({id,oc,x,y:top,w,h,commands:[sx*w/1000,0,0,-sy*h/1000,sx*x,sy*(3508-top)].map(n=>n.toFixed(7)).join(' ')+' cm /T'+id+' Do'})
- }else{
+ {
  const part=await cropFragment(data,c.width,c.height,0,0)
  if(part)list.push({...await pdf.plate([part],oc,signal),x:x+part.x*scale,y:top+part.y*scale,w:part.w*scale,h:part.h*scale})
  }

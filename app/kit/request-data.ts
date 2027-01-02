@@ -1,6 +1,6 @@
 import {Pack} from './master'
 import {layer,type Kit,type Layer} from './model'
-import {type Team} from './order'
+import {counts,type Team} from './order'
 import {canvas} from '../design'
 import {blobOf,download} from './io'
 
@@ -14,7 +14,7 @@ export function splitNames(k:Kit):Kit{
  const num=numbers.find(l=>!l.part&&l.face===1)||numbers.find(l=>!l.part)||numbers[0]
  const player=k.layers.find(l=>!l.hidden&&!l.part&&l.face===1&&l.transcript&&(/^(nombre|jugador)\b/i.test(l.label)||num&&num.face===1&&!num.part&&/^texto\b/i.test(l.label)&&l.y<num.y&&l.y<355))
  if(!num&&!player)return k
- const same=numbers.filter(v=>v.transcript===num?.transcript)
+ const same=numbers
  const out={...k,layers:k.layers.filter(l=>l!==player&&!same.includes(l))}
  if(num){
  for(const part of [0,1]){
@@ -41,11 +41,11 @@ export function teamOf(t:Team):Team{
 }
 export function rows(r:Ticket){
  const shirt=r.kit.mode!==1,shorts=r.kit.mode!==0
- return [['Fila','Nombre','Género',...(shirt?[r.product,'N.º espalda']:[]),...(shorts?['Pantaloneta','N.º pierna']:[]),'Patrocinio'],...r.team.people.map((p,i)=>[String(i+1),p.name,p.gender||'',...(shirt?[p.size,p.number]:[]),...(shorts?[p.shorts,p.number]:[]),r.team.sponsor])]
+ return [['Fila','Nombre','Género',...(shirt?[r.product,'N.º espalda']:[]),...(shorts?['Pantaloneta','N.º pierna']:[]),'Patrocinio'],...r.team.people.map((p,i)=>[String(i+1),p.name,p.gender||'',...(shirt?p.mode===1?['','']:[p.size,p.number]:[]),...(shorts?p.mode===0?['','']:[p.shorts,p.number]:[]),r.team.sponsor])]
 }
 export const when=(n:number)=>new Date(n).toLocaleString('es-CO',{dateStyle:'medium',timeStyle:'short'})
 export const codeOf=(id:string)=>id.slice(-10).toUpperCase()
-const heading=(r:Ticket)=>['Tinta · '+codeOf(r.id),r.client,r.phone,when(r.created),description(r.kit),r.team.people.length+' unidades']
+const heading=(r:Ticket)=>['Tinta · '+codeOf(r.id),r.client,r.phone,when(r.created),counts(r.kit,r.team),r.team.people.length+' unidades']
 export async function excel(r:Ticket){
  const zip=new Pack(),xml=(path:string,s:string)=>zip.add(path,new Blob(['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+s]))
  const rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
@@ -58,7 +58,7 @@ export async function excel(r:Ticket){
  await link('xl/_rels/workbook.xml.rels','worksheet','worksheets/sheet1.xml')
  const table=[heading(r),[],...rows(r)]
  const escape=(s:string)=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
- const cols=Array.from({length:8},(_,j)=>'<col min="'+(j+1)+'" max="'+(j+1)+'" width="'+Math.max(14,...table.map(a=>(a[j]?.length||0)*1.2+4))+'" customWidth="1"/>').join('')
+ const cols=Array.from({length:Math.max(...table.map(a=>a.length))},(_,j)=>'<col min="'+(j+1)+'" max="'+(j+1)+'" width="'+Math.max(14,...table.map(a=>(a[j]?.length||0)*1.2+4))+'" customWidth="1"/>').join('')
  const body=table.map((row,i)=>'<row r="'+(i+1)+'">'+row.map((v,j)=>'<c r="'+String.fromCharCode(65+j)+(i+1)+'" t="inlineStr"><is><t xml:space="preserve">'+escape(v)+'</t></is></c>').join('')+'</row>').join('')
  await xml('xl/worksheets/sheet1.xml','<worksheet xmlns="'+main+'"><sheetViews><sheetView workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>'+cols+'</cols><sheetData>'+body+'</sheetData><autoFilter ref="A3:'+String.fromCharCode(64+table[2].length)+table.length+'"/></worksheet>')
  return new Blob([zip.finish()],{type:mime+'.sheet'})

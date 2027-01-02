@@ -171,14 +171,8 @@ function drawing(slot:number,paths:Fill['paths'],alpha:number,label:string){
 }
 export function continueArt(k:Kit,present:boolean[],fills:Fill[]=[],match=true,extend=true,scene?:Scene,seam?:Fill){
  const proposed=[]
- if(extend&&!k.long&&scene?.poster&&present.slice(0,2).some(Boolean)){
- const ref=present[0]?k.front:k.back
- if(ref.a!==ref.b){
- // A continuous cuff on the two halves, behind the actual scan.
- const paths=[{color:ref.b,d:'M0 39L9 38L21.4 32V32.6L9 38.6L0 39.6ZM100 39L91 38L78.6 32V32.6L91 38.6L100 39.6Z'},{color:ref.b,d:'M0 43H21.4V43.4H0ZM100 43H78.6V43.4H100Z'}]
- proposed.push({...drawing(0,paths,85,'Puños propuestos'),id:'scan-rect-'+crypto.randomUUID(),zone:'sleeves',face:2,w:1000})
- }
- }
+ const cuff=k.layers.find(l=>l.label==='Vivo · mangas')
+ if(cuff&&k.layers.filter(l=>l.label===cuff.label).length===1)cuff.face=2
  for(const slot of [0,1,2,3]){
  if(!present[slot^1]&&!present[slot])continue
  const missing=!present[slot]
@@ -189,18 +183,14 @@ export function continueArt(k:Kit,present:boolean[],fills:Fill[]=[],match=true,e
  continue
  }
  if(!missing||slot<2)continue
- const {a,b}=k.pants
- if(seam&&seam.slot===slot)proposed.push(drawing(slot,seam.paths,seam.alpha,'Continuidad de color · costados'))
- if(a===b)continue
- // Draw the halves in back-view order. The outer seams are x=0 and x=100.
- const light=parseInt(a.slice(1,3),16)*.3+parseInt(a.slice(3,5),16)*.59+parseInt(a.slice(5),16)*.11>140
- const shade=light?'#161616':'#ffffff'
- const lines=Array.from({length:9},(_,i)=>{
- const t=i*4
- return 'M0 '+t+'L29 '+(t+18)+'L50 '+(t+4)+'V'+(t+5.4)+'L29 '+(t+19.4)+'L0 '+(t+1.4)+'ZM100 '+t+'L71 '+(t+18)+'L50 '+(t+4)+'V'+(t+5.4)+'L71 '+(t+19.4)+'L100 '+(t+1.4)+'Z'
- }).join('')
- if(scene?.poster)proposed.push(drawing(slot,[{color:shade,d:lines}],8,'Trama propuesta · pantaloneta'))
- if(scene?.poster||!seam)proposed.push(drawing(slot,[{color:b,d:'M0 0H5L0 46ZM100 0H95L100 46ZM0 91L27 87L50 65V66L27 88L0 92ZM100 91L73 87L50 65V66L73 88L100 92Z'}],92,'Costados propuestos · pantaloneta'))
+ // Carry only measured piping around a missing leg. Never extrude a
+ // cropped logo or highlights into polygons on the back.
+ const line=k.layers.find(l=>l.part&&l.label==='Vivo · piernas')
+ if(line){line.face=2;continue}
+ if(!scene?.poster&&seam&&seam.slot===slot){
+ const paths=seam.paths.filter(p=>p.color!=='#ffffff')
+ if(paths.length)proposed.push(drawing(slot,paths,seam.alpha,'Continuidad de color · costados'))
+ }
  }
  k.layers=[...proposed.slice(0,Math.max(0,45-k.layers.length)),...k.layers]
  return k

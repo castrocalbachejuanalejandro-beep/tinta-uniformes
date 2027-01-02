@@ -116,6 +116,11 @@ export class PrintPDF{
  }
  return this.profile
  }
+ // All placement, resource names and graphics commands are generated here.
+ // Remote clients only supply image samples.
+ jpeg(w:number,h:number,bytes:Blob){
+ return this.object('<< /Type /XObject /Subtype /Image /Width '+w+' /Height '+h+' /BitsPerComponent 8 /Interpolate false /Filter /DCTDecode /ColorSpace [/ICCBased '+this.colorProfile()+' 0 R] /Length '+bytes.size+' >>',bytes)
+ }
  async form(commands:string){
  const states=Array.from(new Set(Array.from(commands.matchAll(/\/Opacity(\d+) gs/g),v=>Number(v[1])))).map(n=>'/Opacity'+n+' << /Type /ExtGState /CA '+(n/100)+' /ca '+(n/100)+' >>').join(' ')
  const stream=await compress(new TextEncoder().encode(commands))
